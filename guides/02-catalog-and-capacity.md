@@ -1,8 +1,10 @@
 # 02 · GPU 目錄與可用容量
 
-> SNAPSHOT 2026-11 ｜ 來源：https://gputw.ai/en/docs/gpu-catalog 、https://gputw.ai/en/docs/rest-api-quickstart 、對 `GET /gpus/active` 的實際回應 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
+> SNAPSHOT 2026-12 ｜ 來源：https://gputw.ai/en/docs/gpu-catalog 、https://gputw.ai/en/docs/rest-api-quickstart 、對 `GET /gpus/active` 的實際回應 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
 
 部署永遠是兩步：**先選 GPU 型號（catalog），再選一台該型號目前可租的機器（node）**。`POST /instances/create` 需要的是機器的 `nodeId`，不是 GPU 型號的 id。
+
+> 🌏 **海外機房**（歐洲、美洲、亞洲（不含中國）、大洋洲）走另一份目錄：`GET /gpus/foreign` → `GET /gpus/foreign/quote` → `create` 帶 `catalogId` + `region`，不需要 `nodeId`。見 [14 · 海外機房](./14-overseas-dc.md)。
 
 ```
 GET /gpus/active  ──選 catalogId──▶  GET /nodes/available?catalogId=…  ──選 nodeId──▶  POST /instances/create
@@ -30,7 +32,7 @@ curl -fsS -A "my-automation/1.0" https://api.gputw.ai/api/gpus/active
 | `availability` | 例：`AVAILABLE`；搭配 `totalGpus` / `availableGpus` |
 | `rentalMode` | `SELF_SERVE`（可直接部署）或 `CONTACT_LONG_SESSION`（Email 洽談長租，見 `contactEmail`, `contactRentalNote`） |
 | `linkGroupSize` | 連結式 DGX 群組型號（名稱以 `Link` 結尾，例 `DGX Spark x2 256GB Link`）的機器數；一般型號為 `null`。見下方 §連結式 DGX 群組 |
-| `publicPriceMin` / `publicPriceMax` / `vastAiPrice` / `savingsPct` | 對外比價資訊 |
+| `publicPriceMin` / `publicPriceMax` / `savingsPct` 等 | 對外比價資訊 |
 | 規格 | `cudaCores`, `tensorCores`, `memoryType`, `memoryBusBits`, `tdpW`, `fp16Tflops`, `aiTops`, `cardCount`, `interconnect`, `idealFor[]`, … |
 
 選型建議（給 AI 回答用）：

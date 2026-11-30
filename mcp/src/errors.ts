@@ -10,7 +10,9 @@
 
 /** Anything shaped like `gputw_live_…` never appears in text we hand back or log. */
 export function redactKeys(text: string): string {
-  return text.replace(/gputw_live_[A-Za-z0-9_-]+/g, 'gputw_live_[redacted]');
+  return text
+    .replace(/gputw_live_[A-Za-z0-9_-]+/g, 'gputw_live_[redacted]')
+    .replace(/gtv_(live|test)_[A-Za-z0-9_-]+/g, 'gtv_$1_[redacted]');
 }
 
 export class GputwApiError extends Error {
@@ -19,7 +21,11 @@ export class GputwApiError extends Error {
     /** The `error` string from the envelope, or the raw body when there was no envelope. */
     readonly detail: string,
     /** False when the body was not the GPUtw envelope. */
-    readonly enveloped: boolean
+    readonly enveloped: boolean,
+    /** Machine-readable `code` from the envelope, when the API sent one. Branch on this, not on text. */
+    readonly code?: string,
+    /** Optional `details` object from the envelope (e.g. `etaMinutes`). */
+    readonly details?: Record<string, unknown>
   ) {
     super(redactKeys(detail));
     this.name = 'GputwApiError';
@@ -44,6 +50,30 @@ export class GputwApiError extends Error {
     return truncate(detail, 400);
   }
 
+  /** Hints keyed on the documented `code` values, which are stable where message text is not. */
+  private codeHint(): string | undefined {
+    switch (this.code) {
+      case 'VAULT_SYNC_PENDING': {
+        const eta = this.details?.['etaMinutes'];
+        return (
+          'your newest /vault files have not reached the copy this machine reads yet' +
+          (typeof eta === 'number' ? ` (about ${eta} min)` : '') +
+          '. Nothing was created or charged. Either wait and send the same request again, or resend it ' +
+          'with vaultSyncAck=true to start now - files written in the last few minutes may then appear a ' +
+          'little later. Ask the user which they prefer.'
+        );
+      }
+      case 'VAULT_SITE_UNAVAILABLE':
+        return 'the storage for this machine is under maintenance; vaultSyncAck cannot skip this. Pick another machine from list-available-nodes or retry later.';
+      case 'INSTANCE_IN_MAINTENANCE':
+        return 'the machine under this instance is being repaired. It is not billed meanwhile and its data is kept; it comes back on its own. Retry later - do not delete or recreate it.';
+      case 'FOREIGN_REQUIRES_TOPUP':
+        return 'overseas data centers need at least one completed top-up first (trial and granted credit only work in Taiwan). The user must top up in the dashboard.';
+      default:
+        return undefined;
+    }
+  }
+
   private hint(): string | undefined {
     if (!this.enveloped) {
       return (
@@ -53,6 +83,8 @@ export class GputwApiError extends Error {
       );
     }
     const d = this.detail;
+    const byCode = this.codeHint();
+    if (byCode) return byCode;
     if (this.status === 401) {
       return 'the API key is missing, invalid, expired or revoked. Create a new one in the GPUtw dashboard under API Keys and set GPUTW_API_KEY.';
     }

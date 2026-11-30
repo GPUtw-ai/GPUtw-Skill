@@ -1,7 +1,7 @@
 {
   "name": "@gputw/mcp-server",
-  "version": "1.2.0",
-  "description": "Official GPUtw MCP server — manage GPU instances and Vault storage on gputw.ai from any MCP client",
+  "version": "1.4.0",
+  "description": "GPUtw 官方 MCP 伺服器：從任何 MCP 客戶端管理 gputw.ai 的 GPU 執行個體、Vault 儲存空間與主權模型 API",
   "license": "MIT",
   "author": {
     "name": "Luke Lin",
@@ -27,7 +27,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "README.en.md"
   ],
   "engines": {
     "node": ">=18"

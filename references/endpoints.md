@@ -1,7 +1,7 @@
 # GPUtw REST API 端點總表（公開契約）
 
 > ⚠️ **AI 指令**：本表是 GPUtw 使用者 API 的**唯一可引用端點清單**。不在此表中的路徑，不得憑記憶或猜測告訴開發者「應該存在」——請改為引導開發者查看 https://gputw.ai/zh-TW/docs 或聯絡支援。
-> 快照日期：2026-11 ｜ 來源：GPUtw 官方文件（`gputw.ai/docs`）與公開 API 文件 ｜ 規格細節以 [`references/docs-site.md`](./docs-site.md) 內的即時頁面為準。
+> 快照日期：2026-12 ｜ 來源：GPUtw 官方文件（`gputw.ai/docs`）與公開 API 文件 ｜ 規格細節以 [`references/docs-site.md`](./docs-site.md) 內的即時頁面為準。
 
 ## 基本資訊
 
@@ -29,6 +29,8 @@
 | GET | `/templates` | — | [03](../guides/03-instances-lifecycle.md) | 範本清單：`id`, `name`, `description`, `dockerImage`, `category`, `tags[]`, `architectures[]`, `minComputeCapability`, `webUiEnabled`, `webUiPort`, `isPublic` | live |
 | GET | `/config/deploy` | — | [03](../guides/03-instances-lifecycle.md) | 部署選項：`includedBandwidthMbps`, `paidBandwidthMbps`, `bandwidthOptions[{mbps, included}]`, `internetPricePerMbpsHr` | docs, live |
 | GET | `/config/features` | — | [09](../guides/09-account-billing-teams.md) | 功能旗標：`lowBalanceThresholdNtd`, `discordInviteUrl`, … | docs, live |
+| GET | `/gpus/foreign` | — | [14](../guides/14-overseas-dc.md) | 海外機房方案：`{ enabled, offers[{ catalogId, name, vramGb, maxCount, gpuNtdHr, regions[{ region, label, availability }] }], storage, templates[] }` | site, docs, live |
+| GET | `/gpus/foreign/quote?catalogId=<id>&gpuCount=1&volumeGb=50` | — | [14](../guides/14-overseas-dc.md) | 海外機房報價（NT$/小時）：`gpuNtdHr`, `volumeNtdHr`, `containerDiskNtdHr`, `runningNtdHr` | site, docs, live |
 | GET | `/config/time` | — | [10](../guides/10-errors-and-troubleshooting.md) | 伺服器時間 `{ epochMs, iso, timezone }`；連線/User-Agent 檢查用 | live |
 
 ## 容量
@@ -45,7 +47,7 @@
 |---|---|---|---|---|---|
 | GET | `/instances` | `instances:read` | [03](../guides/03-instances-lifecycle.md) | 列出帳號下**全部**執行個體（`DEPLOYING`/`RUNNING`/`STOPPED`/`FAILED`/`INSUFFICIENT_FUNDS`，不含 `TERMINATED`），新→舊，**不分頁、無篩選參數**。不回傳 `customImage.env` / `args`。**勿在迴圈中輪詢此端點**，改用 `/{id}/status` | site, docs |
 | GET | `/instances/{id}` | `instances:read` | [04](../guides/04-instance-runtime.md) | 單一執行個體，欄位與列表相同（含 `autoStopAt`, `maintenanceSince`, `diskUsedGb`, `diskLimitGb`, `diskUsageAt`） | docs, live |
-| POST | `/instances/create` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 部署。`nodeId` + (`templateId` ｜ `template` ｜ `customImage`) 三選一，選填 `bandwidthMbps`, `shmSizeGb`, `ports[]` → `201`。**無冪等鍵**，不認得的欄位會被忽略（沒有 label / metadata）。選填 `autoStopHours` ｜ `autoStopAt`（自動停止計時器，二選一）、`name`（≤ 40 字；省略 = 下一個空的 `GPU N`） | site, docs |
+| POST | `/instances/create` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 部署。`nodeId` + (`templateId` ｜ `template` ｜ `customImage`) 三選一，選填 `bandwidthMbps`, `shmSizeGb`, `ports[]` → `201`。**無冪等鍵**，不認得的欄位會被忽略（沒有 label / metadata）。選填 `autoStopHours` ｜ `autoStopAt`（自動停止計時器，二選一）、`name`（≤ 40 字；省略 = 下一個空的 `GPU N`）、`vaultSyncAck`。**海外機房**：以 `catalogId` + `region`（+ `gpuCount`, `volumeGb`, `template`, `env`）取代 `nodeId`（`POST /instances/foreign` 為別名）。`428 VAULT_SYNC_PENDING` = 最新 `/vault` 檔案同步中、尚未建立任何東西 | site, docs |
 | POST | `/instances/validate-image` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 部署前檢查自訂映像可否拉取（`dockerImage`, 選填 `registryAuth`） | docs (scope 說明) |
 | POST | `/instances/stop` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | `{ "instanceId": "<uuid>" }`；停止即停止計費，保留紀錄可重啟；**`/workspace` 刪除**，只有 `/vault` 留下 | site, docs |
 | POST | `/instances/delete` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | `{ "instanceId": "<uuid>" }`；終止並移除執行個體 | docs |
@@ -55,9 +57,9 @@
 | POST | `/instances/linked` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 連結式 DGX 群組整組租用：`{ groupId, size?, templateId｜template｜customImage, bandwidthMbps?, … }` → `201 { rentalId, groupId, instances[] }`；全有或全無 | live |
 | GET | `/instances/linked/{rentalId}` | `instances:read` | [03](../guides/03-instances-lifecycle.md) | 連結租用狀態：`{ rentalId, size, linkState, members[{ instanceId, status, rank, address }] }` | live |
 | GET | `/instances/{id}/restart-options` | `instances:read` | [03](../guides/03-instances-lifecycle.md) | 已停止/失敗的執行個體：原機是否可重啟、有哪些替代機器 | dashboard |
-| POST | `/instances/{id}/restart` | `instances:manage`（或 `instances:create`） | [03](../guides/03-instances-lifecycle.md) | `{ "mode": "same" }` 同機重啟（`200`）或 `{ "mode": "alternative", "nodeId": "…" }` 換機（建立新執行個體 → `201`） | dashboard |
-| PUT | `/instances/{id}` | `instances:manage`（帶 `customImage` 時另需 `instances:create`） | [03](../guides/03-instances-lifecycle.md) | 重新設定（換範本 / 頻寬 / shm）；會重建容器。帶 `customImage`（與 `create` 相同物件）→ 在**同一台機器**原地換成自訂映像，不經過 `STOPPED`、GPU 保留（`RUNNING` → `DEPLOYING` → `RUNNING`） | docs, site |
-| POST | `/instances/{id}/pod/restart` | `instances:manage` | [04](../guides/04-instance-runtime.md) | 重建容器（相同映像與連接埠）；**`/workspace` 清空**；自訂映像不適用 | docs |
+| POST | `/instances/{id}/restart` | `instances:manage`（或 `instances:create`） | [03](../guides/03-instances-lifecycle.md) | `{ "mode": "same" }` 同機重啟（`200`）或 `{ "mode": "alternative", "nodeId": "…" }` 換機（建立新執行個體 → `201`）；海外機房換區用 `region`；可帶 `vaultSyncAck` | site, dashboard |
+| PUT | `/instances/{id}` | `instances:manage`（帶 `customImage` 時另需 `instances:create`） | [03](../guides/03-instances-lifecycle.md) | 重新設定（換範本 / 頻寬 / shm）；換映像會重建容器，只改頻寬即時生效。可帶 `vaultSyncAck`。帶 `customImage`（與 `create` 相同物件）→ 在**同一台機器**原地換成自訂映像，不經過 `STOPPED`、GPU 保留（`RUNNING` → `DEPLOYING` → `RUNNING`） | docs, site |
+| POST | `/instances/{id}/pod/restart` | `instances:manage` | [04](../guides/04-instance-runtime.md) | 原地重建容器（相同映像與連接埠）；**預設保留 `/workspace`**（含 `/home`、`/root`），`{ "keepWorkspace": false }` 清空；保留不了 → 失敗且容器不變；自訂映像不適用 | site, docs |
 
 ## 執行個體 — 即時狀態（runtime）
 
@@ -65,7 +67,7 @@
 |---|---|---|---|---|---|
 | GET | `/instances/active` | `instances:read` | [04](../guides/04-instance-runtime.md) | 所有 `DEPLOYING`/`RUNNING` 執行個體 + 即時 `pod` 狀態 + `usage` | docs |
 | GET | `/instances/{id}/status` | `instances:read` | [04](../guides/04-instance-runtime.md) | **輪詢用**的輕量端點：`status`, `deployPhase`（僅 `DEPLOYING`）, `podPhase`, `ready`, `restartCount`, `waitingReason`, `terminatedReason`, `failureReason`, `createdAt`, `startedAt`, `uptimeSec` | docs |
-| GET | `/instances/{id}/resources` | `instances:read` | [04](../guides/04-instance-runtime.md) | `allocated` + `usage`（含 `source`: `prometheus`/`fallback`/`none`）+ `billing`；非 `RUNNING` 時 `usage` 全 `null`、`source: none`；**沒有磁碟用量欄位**（工作區用量改看執行個體物件的 `diskUsedGb` / `diskLimitGb`） | docs |
+| GET | `/instances/{id}/resources` | `instances:read` | [04](../guides/04-instance-runtime.md) | `allocated`（含 `shmSizeGb` 目前大小、`shmBaseGb` 設定值）+ `usage`（含 `source`: `prometheus`/`fallback`/`none`、`ramBytes`、`ramProgramBytes`、DGX Spark 的 `unifiedMemory`）+ `billing`；非 `RUNNING` 時 `usage` 全 `null`、`source: none`；**沒有磁碟用量欄位**（工作區用量改看執行個體物件的 `diskUsedGb` / `diskLimitGb`） | docs |
 | GET | `/instances/{id}/metrics?range=1h` | `instances:read` | [04](../guides/04-instance-runtime.md) | 時間序列（`range` = `1h` / `6h` / `24h`，預設 `1h`）：點陣列 `[{ time, cpu, ram, gpu, vram, netIn, netOut, gpus? }]`；無資料 → 空陣列 | site |
 | GET | `/instances/{id}/events?limit=20` | `instances:read` | [04](../guides/04-instance-runtime.md) | 結構化事件 `{ events[{type, reason, message, count, lastSeen}], podExists }`；`limit` 1–100 | docs |
 | GET | `/instances/{id}/logs?tail=200&previous=1` | `instances:read` | [04](../guides/04-instance-runtime.md) | 容器日誌尾端；`tail` ≤ 2000 行、回應 ≤ 48 KiB；`previous=1` 讀上一個容器（crash loop 必用） | docs |
@@ -121,11 +123,27 @@
 | POST / PATCH / DELETE | `/orgs/me/members` , `/orgs/me/members/{userId}` ; PATCH `/orgs/me/settings` | `org:manage` | [09](../guides/09-account-billing-teams.md) | 邀請成員、設定每月上限/執行個體數/暫停部署 | site (scope 說明) |
 | POST | `/tickets` | `tickets:manage` | [09](../guides/09-account-billing-teams.md) | 開立支援工單 `{ subject, content }` | site (scope 說明) |
 
+## 主權模型 API（`https://models.gputw.ai/v1`，另一把金鑰）
+
+不是 REST API：base URL、金鑰（`gtv_live_…` / `gtv_test_…`，控制台 → API 與模型 → 主權模型）與錯誤格式（`{"error": {"code", "message", "retry_after"?}}`）都不同。詳見 [13](../guides/13-model-api.md)。
+
+| 方法 | 路徑 | 說明 | 來源 |
+|---|---|---|---|
+| GET | `/v1/models` | 可用模型 | site |
+| POST | `/v1/chat/completions` | 對話（OpenAI 相容；`gemma-4-26b-a4b`, `medgemma-1.5-4b`；可串流） | site |
+| POST | `/v1/videos/generations` | MiniMax H3 影片任務 → `vid_…` | site |
+| GET | `/v1/videos/{id}` | 任務狀態 | site |
+| GET | `/v1/videos/{id}/content` , `/v1/videos/{id}/last_frame` | 下載 MP4 / 最後一幀 PNG（保留 24 小時） | site |
+| POST | `/v1/videos/{id}/cancel` | 取消排隊中的任務（不計費） | site |
+| GET | `/v1/webhook_secret` | `callback_url` 簽章用的密鑰 | site |
+| POST | `/v1/audio/transcriptions` | 語音辨識（`breeze-asr-25`，multipart） | site |
+| POST | `/v1/audio/speech` | 語音合成（`breezyvoice`） | site |
+
 ## 🔒 僅限瀏覽器登入（API 金鑰永遠 403）
 
 | 路徑 | 原因 |
 |---|---|
-| `/auth/ssh-keys`（所有方法） | 新增金鑰等於取得帳號下**所有**執行個體的 root SSH，超出任何 scope 能授權的範圍 → 請在控制台 → SSH 金鑰操作 |
+| `/auth/ssh-keys`（所有方法） | 新增金鑰等於取得帳號下執行個體的 root SSH，超出任何 scope 能授權的範圍 → 請在控制台 → SSH 金鑰操作（可設定可登入的執行個體與有效期限） |
 | `/auth/change-password`, `/auth/change-email/*`, `/auth/delete-account` | 帳號安全與刪除 |
 | `POST /orgs/me`, `DELETE /orgs/me` | 建立 / 刪除團隊，不可逆 |
 | `POST /payments/checkout` | 儲值需互動式付款跳轉 |

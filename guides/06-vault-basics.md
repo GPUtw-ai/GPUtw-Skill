@@ -1,6 +1,6 @@
 # 06 · Vault 儲存空間：概念、瀏覽、單檔上傳、下載
 
-> SNAPSHOT 2026-11 ｜ 來源：https://gputw.ai/en/docs/vault 、公開 Vault API 文件 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
+> SNAPSHOT 2026-12 ｜ 來源：https://gputw.ai/en/docs/vault 、公開 Vault API 文件 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
 
 Vault 是每個帳號的持久化網路儲存，掛載在每台執行中執行個體的 **`/vault`**。它獨立於 GPU 機器：執行個體重啟、換機、刪除都不影響；帳號下所有執行個體共享同一個 Vault。
 
@@ -9,7 +9,7 @@ Vault 是每個帳號的持久化網路儲存，掛載在每台執行中執行�
 | 生命週期 | 持久、跨執行個體 | 跟著執行個體；刪除即消失 |
 | 放什麼 | 資料集、checkpoint、模型權重、輸出——「丟了要重載或重訓的東西」 | 環境建置、解壓、每個 epoch 都讀的資料（本機磁碟較快，先從 `/vault` 複製過來） |
 | 費用 | 依大小以新台幣計費、超過門檻的部分較便宜（`GET /vault/stats` 的 `storageNtdPerMonth` 是目前的月費） | 含在執行個體內 |
-| 餘額 ≤ NT$0 | 保留 **10 天**後**永久刪除**（除非儲值）；每封通知都寫明確切的刪除日期 | — |
+| 餘額 ≤ NT$0 | 保留 **10 天**（從未付款的帳號只保留 **1 天**）後**永久刪除**；保留期間仍計費、餘額會變負數，補足後即可取回；每封通知都寫明確切的刪除日期 | — |
 
 路徑一律**相對於 Vault 根目錄**（`models/foo.safetensors`，不是 `/vault/models/foo.safetensors`）。
 
@@ -46,7 +46,7 @@ curl -fsS --max-time 5 "$TRANSFER/health" >/dev/null 2>&1 || TRANSFER="https://a
 
 `404 Folder not found` = 路徑不存在。
 
-列根目錄（不帶 `path`）時另有 `stagingBytes`：還沒完成的分段上傳與伺服器端下載暫存的位元組。它們不會出現在 `files` 裡，但**計入用量與計費**；數字一直很大代表有放棄的上傳 session，用 `DELETE /vault/uploads/{uploadId}` 中止（見 [07](./07-vault-chunked-upload.md)），或等閒置 48 小時自動清除。
+列根目錄（不帶 `path`）時另有 `stagingBytes`：還沒完成的分段上傳與伺服器端下載暫存的位元組。它們不會出現在 `files` 裡，但**計入用量與計費**；數字一直很大代表有放棄的上傳 session，用 `DELETE /vault/uploads/{uploadId}` 中止（見 [07](./07-vault-chunked-upload.md)），或等連續 6 小時沒收到 part 後自動取消。
 
 ## 用量與配額：`GET /vault/stats`（`vault:read`，只在 `api.gputw.ai`）
 
@@ -104,6 +104,28 @@ curl -fsS -A my-automation/1.0 -H "Authorization: Bearer $GPUTW_API_KEY" \
 ```
 
 腳本直接帶 `Authorization` header 即可；`POST /vault/download-token` 是瀏覽器 `<a href>` 用的，API 金鑰無法呼叫。
+
+## 機器速度：高速儲存庫
+
+每台執行個體看到的都是同一個 `/vault`，但速度不同。部署頁標示「**+高速儲存庫（即時）**」的機器（API 上 `GET /nodes/available` 的 `fastVault: true`）讀寫可達數百 MB/s、檔案變更立即出現；標示「+永久儲存庫」的機器經網路存取同一批檔案，載入大型模型較慢。兩者 GPU 價格相同。每次開機都要從 `/vault` 載入大模型的工作請選 `fastVault: true`（見 [02](./02-catalog-and-capacity.md)）。
+
+## 兩台機器同時改同一個檔案
+
+兩台機器幾乎同時修改 `/vault` 裡的同一個檔案時，**兩個版本都會保留**：較新的留在原檔名，另一個放在旁邊，檔名形如 `name (conflict 2026-11-29 2308).ext`。不會有內容被覆蓋，留下要的那個、刪掉另一個即可；這些副本同樣計入容量。暫存與快取檔（`.part`、`.tmp`、`__pycache__` 等）不另存副本。
+
+> 💡 多台機器處理同一批資料夾時，讓每台把輸出寫到不同檔名（例如加上機器名稱或執行編號）。
+
+## 備份狀態
+
+檔案也會另外複製一份備份。控制台 Vault 頁的「備份」欄位顯示進度；「備份中」時檔案本身已經存好、可以使用，不需要做任何事。以 `.tmp`、`.part` 結尾或以 `~` 開頭的檔案，改成最終檔名後才會備份。
+
+## 團隊儲存庫
+
+每個團隊可以建立團隊儲存庫，成員的機器會在 `/team-vault/<名稱>` 看到它（台灣與海外機房都可用）。可編輯的成員能讀寫，檢視者只能讀取。檔案要放在 `/team-vault/<名稱>/` 裡；`/team-vault` 本身是唯讀的。個人的 `/vault` 仍然只屬於自己。
+
+## Vault 資料夾同步（控制台）
+
+部署時可選「開機時同步 Vault 資料夾」：選定的資料夾在開機後複製到執行個體的本機磁碟，適合需要大量小檔快速讀寫的工作。模式「同步」每次開機都複製、變更可存回 Vault；「只複製一次」不存回。停止或刪除前會先存回（最多約 10 分鐘，這段時間不計費）。此功能在控制台操作，見 [03](./03-instances-lifecycle.md) §只在控制台的功能。
 
 ## ComfyUI 的模型擺放
 

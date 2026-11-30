@@ -21431,19 +21431,23 @@ var EMPTY_COMPLETION_RESULT = {
 
 // src/errors.ts
 function redactKeys(text) {
-  return text.replace(/gputw_live_[A-Za-z0-9_-]+/g, "gputw_live_[redacted]");
+  return text.replace(/gputw_live_[A-Za-z0-9_-]+/g, "gputw_live_[redacted]").replace(/gtv_(live|test)_[A-Za-z0-9_-]+/g, "gtv_$1_[redacted]");
 }
 var GputwApiError = class extends Error {
-  constructor(status, detail, enveloped) {
+  constructor(status, detail, enveloped, code, details) {
     super(redactKeys(detail));
     this.status = status;
     this.detail = detail;
     this.enveloped = enveloped;
+    this.code = code;
+    this.details = details;
     this.name = "GputwApiError";
   }
   status;
   detail;
   enveloped;
+  code;
+  details;
   /** The message handed to the model: what went wrong, then what to do about it. */
   toAgentMessage() {
     const hint = this.hint();
@@ -21463,11 +21467,30 @@ What to do: ${hint}` : head;
     }
     return truncate(detail, 400);
   }
+  /** Hints keyed on the documented `code` values, which are stable where message text is not. */
+  codeHint() {
+    switch (this.code) {
+      case "VAULT_SYNC_PENDING": {
+        const eta = this.details?.["etaMinutes"];
+        return "your newest /vault files have not reached the copy this machine reads yet" + (typeof eta === "number" ? ` (about ${eta} min)` : "") + ". Nothing was created or charged. Either wait and send the same request again, or resend it with vaultSyncAck=true to start now - files written in the last few minutes may then appear a little later. Ask the user which they prefer.";
+      }
+      case "VAULT_SITE_UNAVAILABLE":
+        return "the storage for this machine is under maintenance; vaultSyncAck cannot skip this. Pick another machine from list-available-nodes or retry later.";
+      case "INSTANCE_IN_MAINTENANCE":
+        return "the machine under this instance is being repaired. It is not billed meanwhile and its data is kept; it comes back on its own. Retry later - do not delete or recreate it.";
+      case "FOREIGN_REQUIRES_TOPUP":
+        return "overseas data centers need at least one completed top-up first (trial and granted credit only work in Taiwan). The user must top up in the dashboard.";
+      default:
+        return void 0;
+    }
+  }
   hint() {
     if (!this.enveloped) {
       return "the response was not the GPUtw envelope, so the request never reached the API. Check GPUTW_API_BASE (should be https://api.gputw.ai/api) and that a User-Agent header is being sent - Cloudflare rejects some client signatures with 403 / error code 1010.";
     }
     const d = this.detail;
+    const byCode = this.codeHint();
+    if (byCode) return byCode;
     if (this.status === 401) {
       return "the API key is missing, invalid, expired or revoked. Create a new one in the GPUtw dashboard under API Keys and set GPUTW_API_KEY.";
     }
@@ -21602,7 +21625,13 @@ var GputwClient = class {
       throw new GputwApiError(res.status, text, false);
     }
     if (!res.ok || env.success !== true) {
-      throw new GputwApiError(res.status, env.error ?? text, true);
+      throw new GputwApiError(
+        res.status,
+        env.error ?? text,
+        true,
+        typeof env.code === "string" ? env.code : void 0,
+        env.details && typeof env.details === "object" ? env.details : void 0
+      );
     }
     return env.data;
   }
@@ -21754,6 +21783,123 @@ function projectVaultEntry(f) {
   return pick2(f, ["name", "size", "modifiedAt", "type"]);
 }
 
+// src/modelClient.ts
+var DEFAULT_MODEL_BASE = "https://models.gputw.ai/v1";
+var ModelApiError = class extends Error {
+  constructor(status, code, detail, retryAfter) {
+    super(redactKeys(detail));
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+    this.retryAfter = retryAfter;
+    this.name = "ModelApiError";
+  }
+  status;
+  code;
+  detail;
+  retryAfter;
+  toAgentMessage() {
+    const head = `GPUtw model API error ${this.status}${this.code ? ` ${this.code}` : ""}: ${redactKeys(this.detail).slice(0, 400)}`;
+    const hint = this.hint();
+    return hint ? `${head}
+
+What to do: ${hint}` : head;
+  }
+  hint() {
+    const wait = this.retryAfter !== void 0 ? ` Wait ${this.retryAfter} s before retrying.` : "";
+    switch (this.code) {
+      case "invalid_api_key":
+        return "GPUTW_MODEL_KEY is missing, revoked or unknown. Create a model key (gtv_live_\u2026) on the dashboard: API & Models \u2192 Sovereign Models. It is not the same key as GPUTW_API_KEY.";
+      case "key_expired":
+        return "the model key passed its expiry date. Extend it or create a new one on the dashboard.";
+      case "insufficient_balance":
+        return "the GPUtw balance is used up. The user must top up in the dashboard; do not retry.";
+      case "model_not_allowed":
+        return "this key is limited to other models. Change its allowed models on the keys page, or use a different key.";
+      case "key_budget_exceeded":
+        return "the key reached its monthly or total spending limit. Raise the limit on the keys page or wait for next month (Asia/Taipei).";
+      case "concurrency_limit":
+      case "rate_limited":
+      case "capacity_exceeded":
+        return `the account limit for this model was reached.${wait} Lower the number of parallel requests.`;
+      case "model_not_available":
+        return `the model is starting or at capacity.${wait}`;
+      case "audio_too_long":
+        return "the audio is longer than 30 minutes (60 seconds on a test key). Split it first.";
+      case "file_too_large":
+        return "the upload is larger than 25 MB. Compress or split the audio first.";
+      case "input_too_long":
+        return "the text is longer than 2,000 characters (200 on a test key). Split it into several requests.";
+      default:
+        if (this.status === 0) return "network error - check connectivity and GPUTW_MODEL_BASE.";
+        if (this.status >= 500) return `server-side error.${wait || " Retry with backoff."}`;
+        return void 0;
+    }
+  }
+};
+var ModelClient = class {
+  base;
+  apiKey;
+  userAgent;
+  fetchImpl;
+  constructor(opts) {
+    this.apiKey = opts.apiKey;
+    this.base = (opts.base ?? DEFAULT_MODEL_BASE).replace(/\/+$/, "");
+    this.userAgent = opts.userAgent;
+    this.fetchImpl = opts.fetchImpl ?? globalThis.fetch;
+  }
+  /** Raw response for a successful call; throws ModelApiError otherwise. */
+  async raw(path, req = {}) {
+    const headers = {
+      "User-Agent": this.userAgent,
+      Authorization: `Bearer ${this.apiKey}`
+    };
+    let body;
+    if (req.json !== void 0) {
+      body = JSON.stringify(req.json);
+      headers["Content-Type"] = "application/json";
+    } else if (req.form) {
+      body = req.form;
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), req.timeoutMs ?? 12e4);
+    let res;
+    try {
+      res = await this.fetchImpl(`${this.base}${path}`, {
+        method: req.method ?? (body ? "POST" : "GET"),
+        headers,
+        body,
+        signal: ac.signal
+      });
+    } catch (err) {
+      throw new ModelApiError(0, void 0, err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let code;
+      let message = text;
+      let retryAfter;
+      try {
+        const e = JSON.parse(text).error;
+        if (e) {
+          code = e.code;
+          message = e.message ?? text;
+          retryAfter = typeof e.retry_after === "number" ? e.retry_after : void 0;
+        }
+      } catch {
+      }
+      throw new ModelApiError(res.status, code, message, retryAfter);
+    }
+    return res;
+  }
+  async json(path, req = {}) {
+    const res = await this.raw(path, req);
+    return await res.json();
+  }
+};
+
 // src/tools/runtime.ts
 var READ_ONLY = { readOnlyHint: true, openWorldHint: true };
 var WRITE = { readOnlyHint: false, openWorldHint: true };
@@ -21778,6 +21924,7 @@ async function guard(fn) {
     return await fn();
   } catch (err) {
     if (err instanceof GputwApiError) return fail(err.toAgentMessage());
+    if (err instanceof ModelApiError) return fail(err.toAgentMessage());
     return fail(`Unexpected error: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
@@ -21897,7 +22044,7 @@ function registerInstanceTools(server, rt) {
     "get-instance-resources",
     {
       title: "Get instance resources and usage",
-      description: 'Allocation, live utilisation and burn rate in one call. Percentages are against the instance\'s own allocation, not the host. CRITICAL: check `usage.source` first - `prometheus` or `fallback` mean the numbers are real; `none` means there is NO telemetry and every metric is null. A null metric is not zero, so never conclude "idle" from it. Machines without GPU telemetry report null gpuPct/vramUsedMib while CPU and RAM still work.',
+      description: "Allocation, live utilisation and burn rate in one call. Percentages are against the instance's own allocation, not the host. CRITICAL: check `usage.source` first - `prometheus` or `fallback` mean the numbers are real; `none` means there is NO telemetry and every metric is null. A null metric is not zero, so never conclude \"idle\" from it. Machines without GPU telemetry report null gpuPct/vramUsedMib while CPU and RAM still work. Memory: ramBytes is the container working set (includes file cache it read); ramProgramBytes is programs only - use it to judge OOM risk. unifiedMemory=true (DGX Spark) means GPU and CPU share one pool and vramUsedMib is the sum of this instance's own GPU allocations. allocated.shmSizeGb is the current /dev/shm size, allocated.shmBaseGb the user's own setting.",
       inputSchema: { instanceId: external_exports.string() },
       annotations: READ_ONLY
     },
@@ -21955,9 +22102,15 @@ function registerInstanceTools(server, rt) {
     "create-instance",
     {
       title: "Create instance",
-      description: "Deploy a GPU instance. Requires the instances:create scope. Supply nodeId from list-available-nodes plus EXACTLY ONE of templateId, template (the docker image string) or customImage. Returns immediately with status DEPLOYING - then poll get-instance-status. Billing starts when it reaches RUNNING (for custom images, from image pull). Deploying needs credit for one hour of every running instance, else 402. Always stop or delete the instance when the work is done.",
+      description: 'Deploy a GPU instance. Requires the instances:create scope. Taiwan machine: nodeId from list-available-nodes plus EXACTLY ONE of templateId, template (the docker image string) or customImage. Overseas: catalogId + region from list-overseas-gpus (instead of nodeId), gpuCount, volumeGb and template = a template id such as "pytorch". Returns immediately with status DEPLOYING - then poll get-instance-status. A 428 VAULT_SYNC_PENDING answer means nothing was created: ask the user, then resend as-is later or with vaultSyncAck=true. Billing starts when it reaches RUNNING (for custom images, from image pull). Deploying needs credit for one hour of every running instance, else 402. Always stop or delete the instance when the work is done.',
       inputSchema: {
-        nodeId: external_exports.string().describe("Machine id from list-available-nodes"),
+        nodeId: external_exports.string().optional().describe("Taiwan machine id from list-available-nodes"),
+        catalogId: external_exports.string().optional().describe("Overseas only: offer catalogId from list-overseas-gpus"),
+        region: external_exports.enum(["EUROPE", "NORTH_AMERICA", "ASIA", "OCEANIA"]).optional().describe("Overseas only: region with stock for that offer"),
+        gpuCount: external_exports.number().int().min(1).max(8).optional().describe("Overseas only: 1-8, up to the offer's maxCount"),
+        volumeGb: external_exports.number().int().min(10).max(4096).optional().describe("Overseas only: /workspace size, default 50"),
+        env: external_exports.array(envEntry).max(32).optional().describe("Overseas only: environment variables (Taiwan: use customImage.env)"),
+        vaultSyncAck: external_exports.boolean().optional().describe("Start even if the newest /vault files are still syncing (only after a 428 VAULT_SYNC_PENDING and the user agreed)"),
         templateId: external_exports.string().optional().describe("Template id from list-templates"),
         template: external_exports.string().optional().describe("Template docker image, e.g. gputw/pytorch:latest"),
         customImage: customImage.optional().describe("Bring your own image instead of a template"),
@@ -21980,6 +22133,13 @@ function registerInstanceTools(server, rt) {
           "Provide exactly one of templateId, template or customImage. Nothing was deployed."
         );
       }
+      const overseas = args.catalogId !== void 0 || args.region !== void 0;
+      if (overseas ? !(args.catalogId && args.region) || args.nodeId !== void 0 : !args.nodeId) {
+        return ok(
+          {},
+          "Give either nodeId (Taiwan machine) or catalogId + region (overseas), not both. Nothing was deployed."
+        );
+      }
       if (args.autoStopHours !== void 0 && args.autoStopAt !== void 0) {
         return ok({}, "Provide autoStopHours or autoStopAt, not both. Nothing was deployed.");
       }
@@ -21987,10 +22147,11 @@ function registerInstanceTools(server, rt) {
         method: "POST",
         body: args
       });
+      const where = overseas ? " Overseas: billing started at allocation, and stopping it deletes /workspace." : "";
       const timer = inst["autoStopAt"] ? ` It stops automatically at ${String(inst["autoStopAt"])} (/workspace is erased then).` : " No auto-stop timer is set - consider set-instance-auto-stop as a safety net.";
       return ok(
         projectInstance(inst),
-        `Deploying instance ${String(inst["id"])} at $${String(inst["hourlyRate"])}/hr. Poll get-instance-status until RUNNING, and stop or delete it when finished - it bills while running.` + timer
+        `Deploying instance ${String(inst["id"])} at $${String(inst["hourlyRate"])}/hr. Poll get-instance-status until RUNNING, and stop or delete it when finished - it bills while running.` + where + timer
       );
     })
   );
@@ -22030,11 +22191,13 @@ function registerInstanceTools(server, rt) {
     "restart-instance",
     {
       title: "Restart instance",
-      description: 'Restart a STOPPED or FAILED instance. mode="same" reuses the original machine; mode="alternative" needs a nodeId and creates a NEW instance on another machine. Requires instances:manage. Custom-image instances need a template or the image supplied again, because their registry credentials were cleared on stop.',
+      description: 'Restart a STOPPED or FAILED instance. mode="same" reuses the original machine; mode="alternative" needs a nodeId (overseas: a region instead) and creates a NEW instance on another machine. Requires instances:manage. Custom-image instances need a template or the image supplied again, because their registry credentials were cleared on stop.',
       inputSchema: {
         instanceId: external_exports.string(),
         mode: external_exports.enum(["same", "alternative"]),
-        nodeId: external_exports.string().optional().describe('Required when mode is "alternative"'),
+        nodeId: external_exports.string().optional().describe('Taiwan: required when mode is "alternative"'),
+        region: external_exports.enum(["EUROPE", "NORTH_AMERICA", "ASIA", "OCEANIA"]).optional().describe('Overseas: region for mode "alternative"'),
+        vaultSyncAck: external_exports.boolean().optional().describe("Only after a 428 VAULT_SYNC_PENDING and the user agreed"),
         templateId: external_exports.string().optional(),
         template: external_exports.string().optional(),
         bandwidthMbps: external_exports.number().int().optional(),
@@ -22043,8 +22206,8 @@ function registerInstanceTools(server, rt) {
       annotations: WRITE
     },
     async ({ instanceId, ...body }) => guard(async () => {
-      if (body.mode === "alternative" && !body.nodeId) {
-        return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes. Nothing was restarted.');
+      if (body.mode === "alternative" && !body.nodeId && !body.region) {
+        return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes (overseas: a region). Nothing was restarted.');
       }
       const d = await rt.client.request(`/instances/${instanceId}/restart`, {
         method: "POST",
@@ -22129,6 +22292,54 @@ function registerInstanceTools(server, rt) {
         { method: "POST", body: instanceIds ? { instanceIds } : {} }
       );
       return ok(d, `Deleted ${d.deleted?.length ?? 0}; skipped ${d.skipped?.length ?? 0}.`);
+    })
+  );
+  server.registerTool(
+    "restart-container",
+    {
+      title: "Restart the container in place",
+      description: "Recreate the container of a RUNNING instance on the same machine, keeping its image and ports. Requires instances:manage. /workspace (including /home and /root) is KEPT and put back by default; anything installed outside /workspace (apt, pip into the system Python) is reset to the image. keepWorkspace=false starts with an empty /workspace. If the workspace cannot be kept (machine disk too full, or /workspace larger than the disk limit) the call fails and nothing changes - only retry with keepWorkspace=false if the user accepts losing /workspace. Not for custom-image instances.",
+      inputSchema: {
+        instanceId: external_exports.string(),
+        keepWorkspace: external_exports.boolean().optional().describe("Default true; false wipes /workspace")
+      },
+      annotations: WRITE
+    },
+    async ({ instanceId, keepWorkspace }) => guard(async () => {
+      const d = await rt.client.request(`/instances/${instanceId}/pod/restart`, {
+        method: "POST",
+        body: keepWorkspace === false ? { keepWorkspace: false } : {}
+      });
+      return ok(
+        d,
+        keepWorkspace === false ? "Container recreated with an empty /workspace." : "Container recreated; /workspace was kept. Packages installed outside /workspace need reinstalling."
+      );
+    })
+  );
+  server.registerTool(
+    "switch-instance-image",
+    {
+      title: "Switch an instance to another image in place",
+      description: "Redeploy an instance on the SAME machine with a different image, without giving up the GPU: customImage (same object as create-instance; also needs instances:create) or templateId / template to go back to a catalogue image (this deletes any saved registry credentials). Requires instances:manage. Status goes DEPLOYING -> RUNNING. The container is rebuilt: per the API docs everything outside /vault (/workspace, /home, /root, installed packages) is erased, so copy what matters to /vault first and confirm with the user. Validate a custom image first; if it cannot start the instance becomes FAILED and the GPU is released. A custom image only works on the original machine.",
+      inputSchema: {
+        instanceId: external_exports.string(),
+        customImage: customImage.optional(),
+        templateId: external_exports.string().optional(),
+        template: external_exports.string().optional(),
+        vaultSyncAck: external_exports.boolean().optional().describe("Only after a 428 VAULT_SYNC_PENDING and the user agreed")
+      },
+      annotations: DESTRUCTIVE
+    },
+    async ({ instanceId, ...body }) => guard(async () => {
+      const chosen = [body.templateId, body.template, body.customImage].filter((v) => v !== void 0);
+      if (chosen.length !== 1) {
+        return ok({}, "Provide exactly one of customImage, templateId or template. Nothing was changed.");
+      }
+      const d = await rt.client.request(`/instances/${instanceId}`, { method: "PUT", body });
+      return ok(
+        projectInstance(d),
+        "Redeploying on the same machine. Poll get-instance-status until RUNNING."
+      );
     })
   );
   if (rt.allowExec) {
@@ -22339,15 +22550,264 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+// src/tools/overseas.ts
+function projectOffer(o) {
+  const regions = Array.isArray(o["regions"]) ? o["regions"] : [];
+  return {
+    catalogId: o["catalogId"],
+    name: o["name"],
+    vramGb: o["vramGb"],
+    architecture: o["architecture"],
+    maxCount: o["maxCount"],
+    gpuNtdHr: o["gpuNtdHr"],
+    regions: regions.map((r) => ({ region: r["region"], availability: r["availability"] }))
+  };
+}
+function registerOverseasTools(server, rt) {
+  server.registerTool(
+    "list-overseas-gpus",
+    {
+      title: "List overseas GPU offers",
+      description: "GPUs in GPUtw overseas data centers (Europe, the Americas, Asia excluding China, Oceania), rented with the same account, API key and NT$ billing as Taiwan machines. Each offer has catalogId, gpuNtdHr (NT$ per GPU per hour), maxCount and regions[] with availability (HIGH / MEDIUM / LOW / NONE); templates[] lists the startable template ids. Then get-overseas-quote, then create-instance with catalogId + region instead of nodeId. Differences from Taiwan: billing starts when the machine is allocated (not at RUNNING), stop DELETES /workspace, no custom bandwidth or /dev/shm, TCP only (no UDP), and paid balance is required (trial credit does not apply).",
+      inputSchema: {
+        minVramGb: external_exports.number().int().optional().describe("Only offers with at least this much VRAM"),
+        availableOnly: external_exports.boolean().optional().describe("Hide offers with no stock in any region")
+      },
+      annotations: READ_ONLY
+    },
+    async ({ minVramGb, availableOnly }) => guard(async () => {
+      const d = await rt.client.request("/gpus/foreign", { auth: false });
+      if (d["enabled"] === false) return ok({}, "Overseas data centers are not available right now.");
+      let offers = (Array.isArray(d["offers"]) ? d["offers"] : []).map(projectOffer);
+      if (minVramGb !== void 0) offers = offers.filter((o) => Number(o["vramGb"]) >= minVramGb);
+      if (availableOnly) {
+        offers = offers.filter(
+          (o) => o["regions"].some((r) => r["availability"] && r["availability"] !== "NONE")
+        );
+      }
+      const templates = Array.isArray(d["templates"]) ? d["templates"].map((t) => ({ id: t["id"], label: t["label"], minVramGb: t["minVramGb"], firstStartMin: t["firstStartMin"] })) : [];
+      return ok({ offers, templates }, `${offers.length} overseas offer(s).`);
+    })
+  );
+  server.registerTool(
+    "get-overseas-quote",
+    {
+      title: "Quote an overseas instance",
+      description: "Exact NT$/hour for an overseas offer before creating it: gpuNtdHr, volumeNtdHr, containerDiskNtdHr and runningNtdHr (the total while running). volumeGb is the /workspace size (10-4096, default 50). Starting needs paid balance for at least two hours at this rate.",
+      inputSchema: {
+        catalogId: external_exports.string().describe("catalogId from list-overseas-gpus"),
+        gpuCount: external_exports.number().int().min(1).max(8).optional(),
+        volumeGb: external_exports.number().int().min(10).max(4096).optional()
+      },
+      annotations: READ_ONLY
+    },
+    async ({ catalogId, gpuCount, volumeGb }) => guard(async () => {
+      const q = new URLSearchParams({
+        catalogId,
+        gpuCount: String(gpuCount ?? 1),
+        volumeGb: String(volumeGb ?? 50)
+      });
+      const d = await rt.client.request(`/gpus/foreign/quote?${q.toString()}`, { auth: false });
+      const pick3 = {};
+      for (const k of ["gpuNtdHr", "volumeNtdHr", "containerDiskNtdHr", "runningNtdHr"]) {
+        if (d[k] !== void 0) pick3[k] = d[k];
+      }
+      return ok(pick3, `About NT$${String(d["runningNtdHr"])}/hour while running.`);
+    })
+  );
+}
+
+// src/tools/models.ts
+import { readFile, stat as stat2, writeFile } from "fs/promises";
+import { basename } from "path";
+var RESOLUTIONS = ["480p", "720p", "768p", "1080p", "2k"];
+var MAX_SECONDS = { "768p": 12, "2k": 10 };
+var VIDEO_KEYS = [
+  "id",
+  "status",
+  "progress",
+  "model",
+  "seconds",
+  "size",
+  "created_at",
+  "completed_at",
+  "expires_at",
+  "queue_position",
+  "estimated_wait_seconds",
+  "error"
+];
+function projectVideo(v) {
+  const out = {};
+  if (!v || typeof v !== "object") return out;
+  for (const k of VIDEO_KEYS) {
+    const val = v[k];
+    if (val !== void 0) out[k] = val;
+  }
+  return out;
+}
+function safeId(id) {
+  return encodeURIComponent(id);
+}
+function registerModelTools(server, _rt, models) {
+  server.registerTool(
+    "list-models",
+    {
+      title: "List model API models",
+      description: "Models available on the GPUtw model API (OpenAI-compatible, https://models.gputw.ai/v1): chat (gemma-4-26b-a4b, medgemma-1.5-4b), speech-to-text (breeze-asr-25), text-to-speech (breezyvoice) and video (minimax-h3). Chat is best called directly with any OpenAI SDK using the same key; these tools cover video and speech. Prices are on the dashboard model page.",
+      annotations: READ_ONLY
+    },
+    async () => guard(async () => {
+      const d = await models.json("/models");
+      const ids = (d.data ?? []).map((m) => m.id).filter(Boolean);
+      return ok(ids, `${ids.length} model(s).`);
+    })
+  );
+  server.registerTool(
+    "create-video",
+    {
+      title: "Generate a video (MiniMax H3)",
+      description: "Submit an asynchronous MiniMax H3 video job (text or image to video, with sound). BILLED per second of video at the chosen resolution; failed and cancelled jobs are not billed. resolution 480p / 720p / 768p (max 12 s) / 1080p / 2k (max 10 s); seconds 1-15. Returns a vid_\u2026 id: poll get-video every 5-10 s until status is completed or failed, then download-video (kept 24 hours). image_url is the first frame (https:// or data: URL); reference_images with reference_roles (character / scene / prop) and up to 3 reference_audios (only with reference_images) are optional. Confirm cost with the user for long or high-resolution jobs.",
+      inputSchema: {
+        prompt: external_exports.string().min(1).max(8e3),
+        resolution: external_exports.enum(RESOLUTIONS).optional().describe("Default 768p"),
+        seconds: external_exports.number().int().min(1).max(15).optional().describe("Default 5"),
+        aspect_ratio: external_exports.enum(["16:9", "9:16", "1:1", "4:3", "3:4"]).optional(),
+        image_url: external_exports.string().optional().describe("First frame, https:// or data: URL"),
+        last_frame: external_exports.string().optional().describe("Last frame, https:// or data: URL"),
+        reference_images: external_exports.array(external_exports.string()).optional(),
+        reference_roles: external_exports.array(external_exports.enum(["character", "scene", "prop"])).optional(),
+        reference_audios: external_exports.array(external_exports.string()).min(1).max(3).optional(),
+        generate_audio: external_exports.boolean().optional().describe("Default true"),
+        callback_url: external_exports.string().optional().describe("https:// URL notified when the job ends")
+      },
+      annotations: WRITE
+    },
+    async (args) => guard(async () => {
+      const resolution = args.resolution ?? "768p";
+      const seconds = args.seconds ?? 5;
+      const cap = MAX_SECONDS[resolution];
+      if (cap !== void 0 && seconds > cap) {
+        return ok({}, `${resolution} allows at most ${cap} seconds. Nothing was submitted.`);
+      }
+      if (args.reference_audios && !args.reference_images) {
+        return ok({}, "reference_audios only works together with reference_images. Nothing was submitted.");
+      }
+      const v = await models.json("/videos/generations", {
+        json: { model: "minimax-h3", ...args, resolution, seconds }
+      });
+      const p = projectVideo(v);
+      return ok(p, `Submitted ${String(p["id"])}. Poll get-video every 5-10 s until completed or failed.`);
+    })
+  );
+  server.registerTool(
+    "get-video",
+    {
+      title: "Get a video job",
+      description: "Status of a video job: queued (with queue_position / estimated_wait_seconds), in_progress (progress is an estimate), completed (download within 24 hours, see expires_at) or failed (error.code; not billed; a cancelled job is failed with code cancelled).",
+      inputSchema: { id: external_exports.string().describe("vid_\u2026 id from create-video") },
+      annotations: READ_ONLY
+    },
+    async ({ id }) => guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}`))))
+  );
+  server.registerTool(
+    "download-video",
+    {
+      title: "Download a finished video",
+      description: "Save a completed video as MP4 (what=content, default) or its last frame as PNG (what=last_frame, usable as the next clip's image_url) to a local path. Results are kept for 24 hours after completion.",
+      inputSchema: {
+        id: external_exports.string(),
+        localPath: external_exports.string().describe("Absolute path to write, e.g. /tmp/out.mp4"),
+        what: external_exports.enum(["content", "last_frame"]).optional()
+      },
+      annotations: IDEMPOTENT_WRITE
+    },
+    async ({ id, localPath, what }) => guard(async () => {
+      const res = await models.raw(`/videos/${safeId(id)}/${what ?? "content"}`, { timeoutMs: 6e5 });
+      const buf = new Uint8Array(await res.arrayBuffer());
+      await writeFile(localPath, buf);
+      return ok({ localPath, bytes: buf.byteLength }, `Saved ${buf.byteLength} bytes to ${localPath}.`);
+    })
+  );
+  server.registerTool(
+    "cancel-video",
+    {
+      title: "Cancel a queued video job",
+      description: "Cancel a video job that is still queued. A cancelled job is not billed.",
+      inputSchema: { id: external_exports.string() },
+      annotations: IDEMPOTENT_WRITE
+    },
+    async ({ id }) => guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}/cancel`, { method: "POST" }))))
+  );
+  server.registerTool(
+    "transcribe-audio",
+    {
+      title: "Transcribe audio (Breeze ASR 25)",
+      description: "Speech to text with Breeze ASR 25, tuned for Taiwanese Mandarin and Mandarin-English code-switching (English terms stay English). BILLED per second of audio (rounded up, at least 1 s; failures not billed). Local file up to 25 MB and 30 minutes (mp3, m4a, wav, webm, ogg, flac, mp4 \u2026). response_format json (default) / text / verbose_json (segments with times) / srt / vtt; set outputPath to save subtitles to a file instead of returning them.",
+      inputSchema: {
+        localPath: external_exports.string().describe("Absolute path to the audio file"),
+        language: external_exports.string().optional().describe("Default zh"),
+        prompt: external_exports.string().optional().describe("Vocabulary hint: product names, people, terms"),
+        response_format: external_exports.enum(["json", "text", "verbose_json", "srt", "vtt"]).optional(),
+        outputPath: external_exports.string().optional().describe("Write the result here instead of returning it")
+      },
+      annotations: WRITE
+    },
+    async ({ localPath, language, prompt, response_format, outputPath }) => guard(async () => {
+      const info = await stat2(localPath).catch(() => null);
+      if (!info?.isFile()) return ok({}, `Not a readable file: ${localPath}. Nothing was sent.`);
+      if (info.size > 25 * 1024 * 1024) return ok({}, "The file is larger than 25 MB. Nothing was sent.");
+      const form = new FormData();
+      form.set("file", new Blob([await readFile(localPath)]), basename(localPath));
+      form.set("model", "breeze-asr-25");
+      if (language) form.set("language", language);
+      if (prompt) form.set("prompt", prompt);
+      if (response_format) form.set("response_format", response_format);
+      const res = await models.raw("/audio/transcriptions", { method: "POST", form, timeoutMs: 6e5 });
+      const text = await res.text();
+      if (outputPath) {
+        await writeFile(outputPath, text, "utf8");
+        return ok({ outputPath, chars: text.length }, `Saved the transcript to ${outputPath}.`);
+      }
+      return ok(text);
+    })
+  );
+  server.registerTool(
+    "synthesize-speech",
+    {
+      title: "Text to speech (BreezyVoice)",
+      description: "Read text aloud in Taiwanese Mandarin with BreezyVoice and save the audio locally. Numbers, dates and amounts are read the Taiwanese way. BILLED per input character (per 1,000 characters price; at least 1; failures not billed). Up to 2,000 characters. Preset voices only (tw-female-1); cloning a voice from a recording is not offered.",
+      inputSchema: {
+        input: external_exports.string().min(1).max(2e3),
+        outputPath: external_exports.string().describe("Absolute path to write, e.g. /tmp/hello.mp3"),
+        voice: external_exports.string().optional().describe("Default tw-female-1"),
+        response_format: external_exports.enum(["mp3", "wav", "opus", "pcm"]).optional(),
+        speed: external_exports.number().min(0.25).max(4).optional()
+      },
+      annotations: WRITE
+    },
+    async ({ input, outputPath, voice, response_format, speed }) => guard(async () => {
+      const res = await models.raw("/audio/speech", {
+        json: { model: "breezyvoice", voice: voice ?? "tw-female-1", input, response_format, speed },
+        timeoutMs: 3e5
+      });
+      const buf = new Uint8Array(await res.arrayBuffer());
+      await writeFile(outputPath, buf);
+      return ok({ outputPath, bytes: buf.byteLength }, `Saved ${buf.byteLength} bytes of audio to ${outputPath}.`);
+    })
+  );
+}
+
 // src/tools.ts
 function registerTools(server, rt) {
   registerCatalogTools(server, rt);
   registerInstanceTools(server, rt);
   registerVaultTools(server, rt);
+  registerOverseasTools(server, rt);
+  if (rt.models) registerModelTools(server, rt, rt.models);
 }
 
 // src/server.ts
-var VERSION = "1.2.0";
+var VERSION = "1.4.0";
 var USER_AGENT = `gputw-mcp/${VERSION}`;
 function buildServer(opts = {}) {
   const client = new GputwClient({
@@ -22358,13 +22818,14 @@ function buildServer(opts = {}) {
     fetchImpl: opts.fetchImpl
   });
   const allowExec = opts.allowExec ?? false;
+  const models = opts.modelKey ? new ModelClient({ apiKey: opts.modelKey, base: opts.modelBase, userAgent: USER_AGENT, fetchImpl: opts.fetchImpl }) : void 0;
   const server = new McpServer(
     { name: "gputw", version: VERSION },
     {
-      instructions: 'Tools for the GPUtw GPU cloud (gputw.ai). Deploy order: list-gpus -> list-available-nodes (catalogId from the first) -> list-templates -> create-instance (nodeId from the second) -> poll get-instance-status until RUNNING. Instances bill while RUNNING, so always stop-instance or delete-instance when the work is finished. On get-instance-resources, read usage.source before trusting a metric: "none" means no telemetry and null values, not idle. Persistent files belong in /vault (list-vault, upload-to-vault, download-model-to-vault); /workspace dies with its instance. ' + (allowExec ? "exec-in-instance is enabled and runs as root - it is audited, so use it deliberately." : "exec-in-instance is disabled; set GPUTW_MCP_ALLOW_EXEC=1 to enable running commands inside containers.")
+      instructions: 'Tools for the GPUtw GPU cloud (gputw.ai). Deploy order: list-gpus -> list-available-nodes (catalogId from the first) -> list-templates -> create-instance (nodeId from the second) -> poll get-instance-status until RUNNING. Instances bill while RUNNING, so always stop-instance or delete-instance when the work is finished. On get-instance-resources, read usage.source before trusting a metric: "none" means no telemetry and null values, not idle. Persistent files belong in /vault (list-vault, upload-to-vault, download-model-to-vault); /workspace dies with its instance. If create-instance or restart-instance answers 428 VAULT_SYNC_PENDING, ask the user whether to wait or to resend with vaultSyncAck=true. Overseas GPUs: list-overseas-gpus -> get-overseas-quote -> create-instance with catalogId + region. ' + (models ? "Model API tools (video, speech, list-models) bill the GPUtw balance per use. " : "Model API tools are off; set GPUTW_MODEL_KEY (a gtv_live_ key) to enable them. ") + (allowExec ? "exec-in-instance is enabled and runs as root - it is audited, so use it deliberately." : "exec-in-instance is disabled; set GPUTW_MCP_ALLOW_EXEC=1 to enable running commands inside containers.")
     }
   );
-  registerTools(server, { client, allowExec });
+  registerTools(server, { client, allowExec, models });
   return server;
 }
 
@@ -22392,6 +22853,8 @@ async function main() {
         "  GPUTW_API_BASE       default https://api.gputw.ai/api",
         "  GPUTW_TRANSFER_BASE  default https://upload.gputw.ai",
         "  GPUTW_MCP_ALLOW_EXEC set to 1 to expose exec-in-instance (root shell, audited)",
+        "  GPUTW_MODEL_KEY      optional model API key (gtv_live_\u2026) - enables the video and speech tools",
+        "  GPUTW_MODEL_BASE     default https://models.gputw.ai/v1",
         "",
         "Claude Code:",
         "  claude mcp add gputw -s user -e GPUTW_API_KEY=gputw_live_\u2026 -- npx -y @gputw/mcp-server@latest",
@@ -22404,7 +22867,11 @@ async function main() {
     apiKey: process.env["GPUTW_API_KEY"],
     apiBase: process.env["GPUTW_API_BASE"],
     transferBase: process.env["GPUTW_TRANSFER_BASE"],
-    allowExec: truthy(process.env["GPUTW_MCP_ALLOW_EXEC"])
+    allowExec: truthy(process.env["GPUTW_MCP_ALLOW_EXEC"]),
+    // Only a real model key enables the model tools: an unset plugin/extension setting can
+    // arrive as an empty string or as the unexpanded placeholder.
+    modelKey: /^gtv_(live|test)_/.test(process.env["GPUTW_MODEL_KEY"] ?? "") ? process.env["GPUTW_MODEL_KEY"] : void 0,
+    modelBase: process.env["GPUTW_MODEL_BASE"]
   });
   await server.connect(new StdioServerTransport());
 }

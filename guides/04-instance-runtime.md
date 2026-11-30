@@ -1,6 +1,6 @@
 # 04 · 即時狀態：輪詢、用量、事件、日誌、執行指令
 
-> SNAPSHOT 2026-11 ｜ 來源：公開 Instance runtime API 文件、https://gputw.ai/en/docs/instance-runtime 、/monitoring ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
+> SNAPSHOT 2026-12 ｜ 來源：公開 Instance runtime API 文件、https://gputw.ai/en/docs/instance-runtime 、/monitoring ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
 
 生命週期 API 描述執行個體**被配置成什麼**；本章的端點描述它**現在在做什麼**。全部需要 `instances:read`（除非另註），且只會觸及同帳號的執行個體（不存在或屬於他人一律 `404`）。
 
@@ -29,6 +29,7 @@
 |---|---|
 | `SCHEDULING` | 等待排程（容器尚未建立時也顯示這個） |
 | `PREPARING` | 建立容器：儲存掛載與**正常拉取映像**都在這裡，外部無法區分，大映像會停留數分鐘 |
+| `PREPARING_IMAGE` | 映像已在機器上、正在準備（解開）中，大映像會停留一段時間；不是錯誤 |
 | `PULLING_IMAGE` | 拉取**出錯後重試中**，不是正常拉取 |
 | `STARTING` | 容器已執行，等待就緒（自訂映像的 TCP 檢查見 [03](./03-instances-lifecycle.md) §自訂映像的就緒判定） |
 | `RUNNING` | 已就緒 |
@@ -53,10 +54,14 @@ done
 {
   "instanceId": "…", "status": "RUNNING",
   "allocated": { "gpuCount": 1, "gpuModel": "RTX 4090", "vramGb": 24, "cpuCores": 16, "ramGb": 64,
-                 "shmSizeGb": 8, "diskSizeGb": 500, "bandwidthMbps": 100 },
+                 "shmSizeGb": 8,     // /dev/shm 目前實際大小（自動擴充 / 縮回會改變它）
+                 "shmBaseGb": 8,     // 使用者自己的 /dev/shm 設定值
+                 "diskSizeGb": 500, "bandwidthMbps": 100 },
   "usage": {
     "cpuPct": 62.4,          // 單核百分比，跨核加總
-    "ramBytes": 18253611008, "ramPct": 26.5,   // 對執行個體自己的 ramGb
+    "ramBytes": 18253611008, // 容器工作集（含它讀過、仍在使用的檔案快取）
+    "ramProgramBytes": 9126805504, // 只算程式本身：用量減去頁面快取（共享記憶體算在快取那一部分）
+    "ramPct": 26.5,          // ramBytes 對執行個體自己的 ramGb
     "gpuPct": 97, "vramUsedMib": 21430, "vramPct": 87.2,
     "netInMbps": 4.21, "netOutMbps": 0.88, "bandwidthPct": 0.9,
     "sampledAt": "…",
@@ -73,6 +78,9 @@ done
 - **只有 `RUNNING` 才查詢遙測。** `DEPLOYING`、`STOPPED`、`FAILED` 等狀態一律回 `source: "none"`、所有指標 `null`；此時的 `sampledAt` 是回應時間，不代表樣本年齡。
 - `allocated` 的 `*Gb` 單位是 GiB。
 - `/resources` **沒有磁碟用量欄位**：只有 `allocated.diskSizeGb`（上限）。容器內的 `df` 看到整台機器的檔案系統，不能當配額檢查。
+- **記憶體怎麼讀**：`ramBytes` 包含程式讀過的檔案快取，讀大量資料後會偏高但不代表快 OOM；判斷 OOM 風險看 `ramProgramBytes`。這個回應裡主機的頁面快取不會被算成「已使用」。
+- **統一記憶體（DGX Spark）**：GPU 與 CPU 共用同一塊記憶體、驅動不回報顯示記憶體，此時 `usage.unifiedMemory` 為 `true`，`vramUsedMib` 是**這台執行個體自己的程序**配置的 GPU 記憶體總和（與 `nvidia-smi` 逐程序列出的數字相同），還沒取樣前為 `null`。
+- **網路**：`netInMbps` / `netOutMbps` 是目前速率，`bandwidthPct` 以執行個體的 `bandwidthMbps`（網路方案）為分母。
 
 ### 工作區磁碟用量（執行個體物件）
 
@@ -159,7 +167,12 @@ curl -X POST "$GPUTW_API_URL/api/instances/self-stop" \
 
 ## `POST /instances/{id}/pod/restart` — 原地重建容器（`instances:manage`）
 
-以相同映像與連接埠重新建立容器；計費結算、連接埠同步、SSH 都照常處理。**`/workspace` 會清空**（只有 `/vault` 保留），先把要留的東西放 `/vault`。自訂映像不能這樣重啟（其 registry 憑證在停止/失敗時已清除）——改用 `PUT /instances/{id}` 指定範本，或重新部署。
+以相同映像與連接埠原地重新建立容器。
+
+- **`/workspace`（含 `/home` 與 `/root`）預設保留**並放回新的容器；送 `{ "keepWorkspace": false }` 則以空白的 `/workspace` 重新開始。
+- 保留不了（機器磁碟太滿，或 `/workspace` 超過磁碟上限）→ 呼叫失敗、容器不受影響；確定要清空時才以 `keepWorkspace: false` 重試。
+- 安裝在 `/workspace` 以外的東西（apt、系統 Python 的 pip 套件）會恢復成映像原狀。
+- 自訂映像不能這樣重啟（其 registry 憑證在停止/失敗時已清除）——改用 `PUT /instances/{id}` 指定範本，或重新部署。
 
 ## 在 Notebook 裡看 GPU（來源：Monitoring 頁）
 

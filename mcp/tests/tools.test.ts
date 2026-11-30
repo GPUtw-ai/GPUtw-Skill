@@ -16,9 +16,21 @@ describe('tool registration', () => {
         'get-instance-resources', 'get-instance-status', 'get-vault-stats', 'list-available-nodes',
         'list-gpus', 'list-instances', 'list-templates', 'list-vault', 'list-vault-downloads',
         'rename-instance', 'restart-instance', 'set-instance-auto-stop', 'stop-instance', 'upload-to-vault',
+        'restart-container', 'switch-instance-image', 'list-overseas-gpus', 'get-overseas-quote',
       ].sort()
     );
     expect(names).not.toContain('exec-in-instance');
+    expect(names).not.toContain('create-video');
+  });
+
+  it('registers the model API tools only when a model key is set', async () => {
+    const { fetchImpl } = stubFetch([]);
+    const { client } = await connect({ fetchImpl, modelKey: 'gtv_live_testkey0000' });
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    for (const n of ['list-models', 'create-video', 'get-video', 'download-video', 'cancel-video',
+      'transcribe-audio', 'synthesize-speech']) {
+      expect(names).toContain(n);
+    }
   });
 
   it('registers exec only when explicitly allowed', async () => {

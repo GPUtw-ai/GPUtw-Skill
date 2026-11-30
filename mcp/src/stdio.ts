@@ -24,6 +24,8 @@ async function main(): Promise<void> {
         '  GPUTW_API_BASE       default https://api.gputw.ai/api',
         '  GPUTW_TRANSFER_BASE  default https://upload.gputw.ai',
         '  GPUTW_MCP_ALLOW_EXEC set to 1 to expose exec-in-instance (root shell, audited)',
+        '  GPUTW_MODEL_KEY      optional model API key (gtv_live_…) - enables the video and speech tools',
+        '  GPUTW_MODEL_BASE     default https://models.gputw.ai/v1',
         '',
         'Claude Code:',
         '  claude mcp add gputw -s user -e GPUTW_API_KEY=gputw_live_… -- npx -y @gputw/mcp-server@latest',
@@ -38,6 +40,10 @@ async function main(): Promise<void> {
     apiBase: process.env['GPUTW_API_BASE'],
     transferBase: process.env['GPUTW_TRANSFER_BASE'],
     allowExec: truthy(process.env['GPUTW_MCP_ALLOW_EXEC']),
+    // Only a real model key enables the model tools: an unset plugin/extension setting can
+    // arrive as an empty string or as the unexpanded placeholder.
+    modelKey: /^gtv_(live|test)_/.test(process.env['GPUTW_MODEL_KEY'] ?? '') ? process.env['GPUTW_MODEL_KEY'] : undefined,
+    modelBase: process.env['GPUTW_MODEL_BASE'],
   });
 
   // stdout is the JSON-RPC channel: diagnostics must go to stderr or they corrupt the stream.

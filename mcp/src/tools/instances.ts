@@ -81,7 +81,11 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         "instance's own allocation, not the host. CRITICAL: check `usage.source` first - " +
         '`prometheus` or `fallback` mean the numbers are real; `none` means there is NO telemetry and ' +
         'every metric is null. A null metric is not zero, so never conclude "idle" from it. Machines ' +
-        'without GPU telemetry report null gpuPct/vramUsedMib while CPU and RAM still work.',
+        'without GPU telemetry report null gpuPct/vramUsedMib while CPU and RAM still work. Memory: ' +
+        'ramBytes is the container working set (includes file cache it read); ramProgramBytes is programs ' +
+        'only - use it to judge OOM risk. unifiedMemory=true (DGX Spark) means GPU and CPU share one pool ' +
+        'and vramUsedMib is the sum of this instance\'s own GPU allocations. allocated.shmSizeGb is the ' +
+        'current /dev/shm size, allocated.shmBaseGb the user\'s own setting.',
       inputSchema: { instanceId: z.string() },
       annotations: READ_ONLY,
     },
@@ -157,14 +161,30 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
     {
       title: 'Create instance',
       description:
-        'Deploy a GPU instance. Requires the instances:create scope. Supply nodeId from ' +
+        'Deploy a GPU instance. Requires the instances:create scope. Taiwan machine: nodeId from ' +
         'list-available-nodes plus EXACTLY ONE of templateId, template (the docker image string) or ' +
-        'customImage. Returns immediately with status DEPLOYING - then poll get-instance-status. ' +
+        'customImage. Overseas: catalogId + region from list-overseas-gpus (instead of nodeId), gpuCount, ' +
+        'volumeGb and template = a template id such as "pytorch". ' +
+        'Returns immediately with status DEPLOYING - then poll get-instance-status. ' +
+        'A 428 VAULT_SYNC_PENDING answer means nothing was created: ask the user, then resend as-is ' +
+        'later or with vaultSyncAck=true. ' +
         'Billing starts when it reaches RUNNING (for custom images, from image pull). Deploying needs ' +
         'credit for one hour of every running instance, else 402. Always stop or delete the instance ' +
         'when the work is done.',
       inputSchema: {
-        nodeId: z.string().describe('Machine id from list-available-nodes'),
+        nodeId: z.string().optional().describe('Taiwan machine id from list-available-nodes'),
+        catalogId: z.string().optional().describe('Overseas only: offer catalogId from list-overseas-gpus'),
+        region: z
+          .enum(['EUROPE', 'NORTH_AMERICA', 'ASIA', 'OCEANIA'])
+          .optional()
+          .describe('Overseas only: region with stock for that offer'),
+        gpuCount: z.number().int().min(1).max(8).optional().describe("Overseas only: 1-8, up to the offer's maxCount"),
+        volumeGb: z.number().int().min(10).max(4096).optional().describe('Overseas only: /workspace size, default 50'),
+        env: z.array(envEntry).max(32).optional().describe('Overseas only: environment variables (Taiwan: use customImage.env)'),
+        vaultSyncAck: z
+          .boolean()
+          .optional()
+          .describe('Start even if the newest /vault files are still syncing (only after a 428 VAULT_SYNC_PENDING and the user agreed)'),
         templateId: z.string().optional().describe('Template id from list-templates'),
         template: z.string().optional().describe('Template docker image, e.g. gputw/pytorch:latest'),
         customImage: customImage.optional().describe('Bring your own image instead of a template'),
@@ -197,6 +217,13 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
             'Provide exactly one of templateId, template or customImage. Nothing was deployed.'
           );
         }
+        const overseas = args.catalogId !== undefined || args.region !== undefined;
+        if (overseas ? !(args.catalogId && args.region) || args.nodeId !== undefined : !args.nodeId) {
+          return ok(
+            {},
+            'Give either nodeId (Taiwan machine) or catalogId + region (overseas), not both. Nothing was deployed.'
+          );
+        }
         if (args.autoStopHours !== undefined && args.autoStopAt !== undefined) {
           return ok({}, 'Provide autoStopHours or autoStopAt, not both. Nothing was deployed.');
         }
@@ -204,6 +231,9 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
           method: 'POST',
           body: args,
         });
+        const where = overseas
+          ? ' Overseas: billing started at allocation, and stopping it deletes /workspace.'
+          : '';
         const timer = inst['autoStopAt']
           ? ` It stops automatically at ${String(inst['autoStopAt'])} (/workspace is erased then).`
           : ' No auto-stop timer is set - consider set-instance-auto-stop as a safety net.';
@@ -211,6 +241,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
           projectInstance(inst),
           `Deploying instance ${String(inst['id'])} at $${String(inst['hourlyRate'])}/hr. ` +
             'Poll get-instance-status until RUNNING, and stop or delete it when finished - it bills while running.' +
+            where +
             timer
         );
       })
@@ -264,13 +295,18 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
       title: 'Restart instance',
       description:
         'Restart a STOPPED or FAILED instance. mode="same" reuses the original machine; ' +
-        'mode="alternative" needs a nodeId and creates a NEW instance on another machine. Requires ' +
+        'mode="alternative" needs a nodeId (overseas: a region instead) and creates a NEW instance on another machine. Requires ' +
         'instances:manage. Custom-image instances need a template or the image supplied again, ' +
         'because their registry credentials were cleared on stop.',
       inputSchema: {
         instanceId: z.string(),
         mode: z.enum(['same', 'alternative']),
-        nodeId: z.string().optional().describe('Required when mode is "alternative"'),
+        nodeId: z.string().optional().describe('Taiwan: required when mode is "alternative"'),
+        region: z
+          .enum(['EUROPE', 'NORTH_AMERICA', 'ASIA', 'OCEANIA'])
+          .optional()
+          .describe('Overseas: region for mode "alternative"'),
+        vaultSyncAck: z.boolean().optional().describe('Only after a 428 VAULT_SYNC_PENDING and the user agreed'),
         templateId: z.string().optional(),
         template: z.string().optional(),
         bandwidthMbps: z.number().int().optional(),
@@ -280,8 +316,8 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
     },
     async ({ instanceId, ...body }) =>
       guard(async () => {
-        if (body.mode === 'alternative' && !body.nodeId) {
-          return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes. Nothing was restarted.');
+        if (body.mode === 'alternative' && !body.nodeId && !body.region) {
+          return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes (overseas: a region). Nothing was restarted.');
         }
         const d = await rt.client.request(`/instances/${instanceId}/restart`, {
           method: 'POST',
@@ -392,6 +428,74 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
           { method: 'POST', body: instanceIds ? { instanceIds } : {} }
         );
         return ok(d, `Deleted ${d.deleted?.length ?? 0}; skipped ${d.skipped?.length ?? 0}.`);
+      })
+  );
+
+  server.registerTool(
+    'restart-container',
+    {
+      title: 'Restart the container in place',
+      description:
+        'Recreate the container of a RUNNING instance on the same machine, keeping its image and ports. ' +
+        'Requires instances:manage. /workspace (including /home and /root) is KEPT and put back by default; ' +
+        'anything installed outside /workspace (apt, pip into the system Python) is reset to the image. ' +
+        'keepWorkspace=false starts with an empty /workspace. If the workspace cannot be kept (machine disk ' +
+        'too full, or /workspace larger than the disk limit) the call fails and nothing changes - only retry ' +
+        'with keepWorkspace=false if the user accepts losing /workspace. Not for custom-image instances.',
+      inputSchema: {
+        instanceId: z.string(),
+        keepWorkspace: z.boolean().optional().describe('Default true; false wipes /workspace'),
+      },
+      annotations: WRITE,
+    },
+    async ({ instanceId, keepWorkspace }) =>
+      guard(async () => {
+        const d = await rt.client.request(`/instances/${instanceId}/pod/restart`, {
+          method: 'POST',
+          body: keepWorkspace === false ? { keepWorkspace: false } : {},
+        });
+        return ok(
+          d,
+          keepWorkspace === false
+            ? 'Container recreated with an empty /workspace.'
+            : 'Container recreated; /workspace was kept. Packages installed outside /workspace need reinstalling.'
+        );
+      })
+  );
+
+  server.registerTool(
+    'switch-instance-image',
+    {
+      title: 'Switch an instance to another image in place',
+      description:
+        'Redeploy an instance on the SAME machine with a different image, without giving up the GPU: ' +
+        'customImage (same object as create-instance; also needs instances:create) or templateId / template ' +
+        'to go back to a catalogue image (this deletes any saved registry credentials). Requires ' +
+        'instances:manage. Status goes DEPLOYING -> RUNNING. The container is rebuilt: per the API docs ' +
+        'everything outside /vault (/workspace, /home, /root, installed packages) is erased, so copy what ' +
+        'matters to /vault first and confirm with the user. Validate a custom image first; if it cannot ' +
+        'start the instance becomes FAILED and the GPU is released. A custom image only works on the ' +
+        'original machine.',
+      inputSchema: {
+        instanceId: z.string(),
+        customImage: customImage.optional(),
+        templateId: z.string().optional(),
+        template: z.string().optional(),
+        vaultSyncAck: z.boolean().optional().describe('Only after a 428 VAULT_SYNC_PENDING and the user agreed'),
+      },
+      annotations: DESTRUCTIVE,
+    },
+    async ({ instanceId, ...body }) =>
+      guard(async () => {
+        const chosen = [body.templateId, body.template, body.customImage].filter((v) => v !== undefined);
+        if (chosen.length !== 1) {
+          return ok({}, 'Provide exactly one of customImage, templateId or template. Nothing was changed.');
+        }
+        const d = await rt.client.request(`/instances/${instanceId}`, { method: 'PUT', body });
+        return ok(
+          projectInstance(d),
+          'Redeploying on the same machine. Poll get-instance-status until RUNNING.'
+        );
       })
   );
 
