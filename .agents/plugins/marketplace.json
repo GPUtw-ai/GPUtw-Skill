@@ -1,7 +1,7 @@
 {
   "name": "gputw",
-  "description": "Official GPUtw agent skill and MCP server for the GPUtw GPU cloud (gputw.ai).",
-  "version": "1.3.0",
+  "description": "GPUtw（gputw.ai）GPU 雲端的官方 Skill 與 MCP 伺服器。",
+  "version": "1.4.0",
   "owner": {
     "name": "Luke Lin",
     "url": "https://github.com/luke2023"
@@ -9,8 +9,8 @@
   "plugins": [
     {
       "name": "gputw",
-      "displayName": "GPUtw (Official)",
-      "description": "Deploy and manage GPU instances, move models into /vault, and debug the GPUtw API in natural language — a knowledge skill plus 22 MCP tools.",
+      "displayName": "GPUtw（官方）",
+      "description": "用自然語言部署與管理 GPU 執行個體、把模型搬進 /vault、呼叫主權模型 API 並除錯 GPUtw API：知識型 Skill 加 26 個 MCP 工具。",
       "source": "./",
       "category": "deployment",
       "keywords": [

@@ -80,3 +80,43 @@ MCP 伺服器 **1.2.0**（`@gputw/mcp-server`）：跟上 1.2.0 文件收錄的 
 - `download-model-to-vault`：伺服器自動重試期間的短暫 `failed`（`error` 含 retrying / resuming）會繼續等，不再當成失敗
 - 68 個離線測試（新增 8 個）
 - 公開內容守門腳本改為以雜湊比對（`scripts/validate/denylist.sha256`），腳本本身不再列出內部名稱
+
+## V1.4.0 — 2026-12-01
+
+跟上 V1.3.0 之後上線的公開功能；Skill 與 MCP 伺服器自本版起使用同一個版號（`@gputw/mcp-server` 1.4.0）。文件預設語言改為繁體中文，英文版另存 `*.en.md`。
+
+**語言與文件**
+- `README.md` 改為全繁體中文、單一結構；英文版移到 `README.en.md`，兩份頂端都有語言切換
+- 新增 `SKILL.en.md`（英文對照，Skill 載入器仍只讀 `SKILL.md`）與 `SETUP.en.md`；`mcp/README.md` 改為繁體中文，英文版 `mcp/README.en.md`
+- `SETUP.md` 收錄 Claude Code 手動安裝、斜線指令與 Claude.ai 上傳
+- 外掛清單（`.claude-plugin/`、`.agents/plugins/`、`gemini-extension.json`）的說明改為繁體中文，版號統一為 1.4.0
+- CI 版本同步檢查涵蓋 `README.en.md`、`SKILL.en.md`、外掛清單、`mcp/package.json` 與 MCP 伺服器的 `VERSION`
+
+**新指南**
+- `guides/13-model-api.md`：主權模型 API（`https://models.gputw.ai/v1`，OpenAI 相容）——Gemma 4、MedGemma 對話（圖片輸入、工具呼叫、串流）、MiniMax H3 影片（非同步、`callback_url` 簽章、最後一幀、取消）、Breeze ASR 25 語音辨識、BreezyVoice 語音合成；`gtv_live_` / `gtv_test_` 金鑰、錯誤代碼與帳號限制。價格一律指向官方頁面
+- `guides/14-overseas-dc.md`：GPUtw 海外機房——`GET /gpus/foreign`、`/gpus/foreign/quote`、以 `catalogId` + `region` 建立；從機器分配起計費、停止會刪除 `/workspace`、需付費餘額；專屬機房與社群機房
+
+**執行個體**
+- `428 VAULT_SYNC_PENDING`（`details.etaMinutes`）與 `vaultSyncAck`：最新的 `/vault` 檔案還在同步時，什麼都不會建立、不收費；`503 VAULT_SITE_UNAVAILABLE`
+- `POST /instances/{id}/pod/restart` 現在**預設保留 `/workspace`**（`keepWorkspace: false` 才清空）；先前寫的「會清空」已更正
+- 控制台換映像可勾「保留 /workspace」；`/dev/shm` 即時調整、自動擴充與自動縮回；`/resources` 新增 `allocated.shmBaseGb`
+- `/resources` 記憶體語意：`ramBytes`（含檔案快取）、`ramProgramBytes`（只算程式，判斷 OOM 用）、DGX Spark 的 `unifiedMemory`
+- `deployPhase` 補上 `PREPARING_IMAGE`
+- 新增「只在控制台的功能」：私人網路（自己的執行個體互連，僅台灣機房）、Vault 資料夾同步、SSH 金鑰可限定執行個體與有效期限
+
+**Vault 與帳務**
+- 兩台機器同時改同一檔：保留兩個版本（`name (conflict …).ext`）；備份狀態；團隊儲存庫 `/team-vault/<名稱>`
+- 餘額 ≤ NT$0：保留期間仍計費（餘額變負數），從未付款的帳號只保留 1 天
+- 分段上傳 session 連續 6 小時沒收到 part 會自動取消（原寫 48 小時）
+- 額度種類：「限台灣 GPU」「限指定 GPU」、新用戶 / 問卷 / 學研試用額度、學研 85 折、海外機房需先儲值（`402 FOREIGN_REQUIRES_TOPUP`）
+- 維護中不計費；服務狀態頁 https://gputw.ai/zh-TW/status
+
+**MCP 伺服器 1.4.0**
+- 新工具（預設共 26 個）：`restart-container`（`pod/restart`，預設保留 `/workspace`）、`switch-instance-image`（`PUT /instances/{id}`，destructive）、`list-overseas-gpus`、`get-overseas-quote`
+- 設定 `GPUTW_MODEL_KEY` 後再註冊 7 個主權模型工具：`list-models`、`create-video`、`get-video`、`download-video`、`cancel-video`、`transcribe-audio`、`synthesize-speech`（外掛安裝時可選填模型金鑰）
+- `create-instance`：`nodeId` 改為選填，海外機房用 `catalogId` + `region`（+ `gpuCount`, `volumeGb`, `env`）；新增 `vaultSyncAck`
+- `restart-instance`：新增 `vaultSyncAck` 與海外機房換區用的 `region`
+- 錯誤翻譯改以 API 回傳的 `code` 判斷：`VAULT_SYNC_PENDING`（附預估分鐘數）、`VAULT_SITE_UNAVAILABLE`、`INSTANCE_IN_MAINTENANCE`、`FOREIGN_REQUIRES_TOPUP`；主權模型 API 的錯誤代碼另有對應提示
+- `get-instance-resources` 說明補上記憶體與 `/dev/shm` 欄位語意
+- 遮蔽範圍加上 `gtv_live_…` / `gtv_test_…`
+- 80 個離線測試（新增 11 個）

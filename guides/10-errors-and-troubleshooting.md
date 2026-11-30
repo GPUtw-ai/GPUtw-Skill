@@ -1,6 +1,6 @@
 # 10 · 錯誤碼與除錯
 
-> SNAPSHOT 2026-11 ｜ 來源：公開 API 文件、https://gputw.ai/en/docs/faq ｜ 訊息字串可能微調，請以實際回應為準
+> SNAPSHOT 2026-12 ｜ 來源：公開 API 文件、https://gputw.ai/en/docs/faq ｜ 訊息字串可能微調，請以實際回應為準
 
 ## 遇到錯誤怎麼查？
 
@@ -61,7 +61,10 @@ HTTP 回應
 | `413` | Vault 配額不足 | | 清理或申請加大配額 |
 | `429` | `Too many requests — please slow down and try again in a minute.` | 每使用者速率限制 | 退避 |
 | `429`（vault downloads） | 超過 3 個同時下載 | | 等待 |
+| `402` | `code`: `FOREIGN_REQUIRES_TOPUP` | 海外機房需先完成儲值；試用與贈送額度只能用在台灣機房 | 控制台儲值 |
+| `428` | `code`: `VAULT_SYNC_PENDING`（`details.etaMinutes`） | 最新的 `/vault` 檔案還在同步到這台機器讀取的那一份；**什麼都還沒建立、沒收費** | 等一下再送同一個請求，或使用者同意後帶 `"vaultSyncAck": true`（[03](./03-instances-lifecycle.md)） |
 | `503` | `Selected node is not available` | 機器下線 / 維護 | 換機器 |
+| `503` | `code`: `VAULT_SITE_UNAVAILABLE` | 該機器的儲存空間維護中，`vaultSyncAck` 無法略過 | 換機器或稍後再試 |
 | `504` | exec 逾時 | | 調 `timeoutMs` 或拆指令 |
 | `507` | Vault 儲存空間暫時不足 | | 稍後重試 / 支援 |
 
@@ -125,6 +128,14 @@ req.add_header("User-Agent", "my-automation/1.0")   # 必要
 
 ### 為什麼不能部署？（FAQ）
 選的機器已被租用、範本需要更新的 GPU 架構、或點數不足一小時。
+
+### 主權模型 API 的錯誤
+
+`models.gputw.ai` 的錯誤格式不同（`{"error": {"code", "message", "retry_after"?}}`），對照表見 [13 · 主權模型 API](./13-model-api.md) §錯誤與限制。
+
+### 懷疑是平台問題
+
+先看服務狀態頁 https://gputw.ai/zh-TW/status ；有異常時稍後再試，或附上時間點聯絡支援。
 
 ## 相關文件
 

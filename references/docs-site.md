@@ -1,6 +1,6 @@
 # GPUtw 官方文件即時索引
 
-> ⚠️ **AI 指令**：本檔案是 GPUtw 官方文件的即時入口。當開發者詢問具體參數、欄位、限制或最新行為時，**先用 web_fetch 讀取下方對應頁面**，再結合 `guides/` 回答。`guides/` 內的表格是快照（SNAPSHOT 2026-09），官方頁面優先。
+> ⚠️ **AI 指令**：本檔案是 GPUtw 官方文件的即時入口。當開發者詢問具體參數、欄位、限制或最新行為時，**先用 web_fetch 讀取下方對應頁面**，再結合 `guides/` 回答。`guides/` 內的表格是快照（SNAPSHOT 2026-12），官方頁面優先。
 > 頁面同時提供英文（`/en/`）與繁體中文（`/zh-TW/`），兩者內容對應；請依開發者的語言選擇。連結失效時請到 https://gputw.ai/zh-TW/docs 搜尋對應主題。
 
 ## 開始
@@ -22,6 +22,7 @@
 | Monitoring and Tracking | https://gputw.ai/en/docs/monitoring | https://gputw.ai/zh-TW/docs/monitoring | [04](../guides/04-instance-runtime.md) |
 | Ports and Raw TCP/UDP | https://gputw.ai/en/docs/ports | https://gputw.ai/zh-TW/docs/ports | [05](../guides/05-ports-and-exposures.md) |
 | Vault Storage | https://gputw.ai/en/docs/vault | https://gputw.ai/zh-TW/docs/vault | [06](../guides/06-vault-basics.md) |
+| GPUtw Overseas DC / 海外機房 | https://gputw.ai/en/docs/foreign-dc | https://gputw.ai/zh-TW/docs/foreign-dc | [14](../guides/14-overseas-dc.md) |
 
 ## API
 
@@ -32,6 +33,8 @@
 | Instance Runtime | https://gputw.ai/en/docs/instance-runtime | https://gputw.ai/zh-TW/docs/instance-runtime | [04](../guides/04-instance-runtime.md) |
 | GPU Catalog | https://gputw.ai/en/docs/gpu-catalog | https://gputw.ai/zh-TW/docs/gpu-catalog | [02](../guides/02-catalog-and-capacity.md) |
 | Instances | https://gputw.ai/en/docs/instances | https://gputw.ai/zh-TW/docs/instances | [03](../guides/03-instances-lifecycle.md) |
+| Sovereign Models API / 主權模型 API | https://gputw.ai/en/docs/model-api | https://gputw.ai/zh-TW/docs/model-api | [13](../guides/13-model-api.md) |
+| AI Assistant (this Skill) | https://gputw.ai/en/docs/ai-assistant | https://gputw.ai/zh-TW/docs/ai-assistant | [12](../guides/12-mcp.md) |
 
 ## 帳號
 
@@ -57,3 +60,6 @@
 | 部署選項（頻寬方案） | https://api.gputw.ai/api/config/deploy |
 | 傳輸主機健康檢查 | https://upload.gputw.ai/health |
 | 控制台 | https://gputw.ai/dashboard |
+| 主權模型與價格 | https://gputw.ai/zh-TW/models |
+| GPU 價格 | https://gputw.ai/zh-TW/pricing |
+| 服務狀態 | https://gputw.ai/zh-TW/status |

@@ -1,13 +1,18 @@
 {
   "name": "gputw",
-  "version": "1.3.0",
-  "description": "Official GPUtw skill and MCP server for the GPUtw GPU cloud (gputw.ai).",
+  "version": "1.4.0",
+  "description": "GPUtw（gputw.ai）GPU 雲端的官方 Skill 與 MCP 伺服器。",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "gputw": {
       "command": "node",
-      "args": ["mcp/dist/stdio.mjs"],
-      "env": { "GPUTW_API_KEY": "$GPUTW_API_KEY" }
+      "args": [
+        "mcp/dist/stdio.mjs"
+      ],
+      "env": {
+        "GPUTW_API_KEY": "$GPUTW_API_KEY",
+        "GPUTW_MODEL_KEY": "$GPUTW_MODEL_KEY"
+      }
     }
   }
 }

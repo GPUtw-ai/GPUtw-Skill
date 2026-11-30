@@ -4,11 +4,14 @@
  */
 import type { GputwClient } from '../client.js';
 import { GputwApiError } from '../errors.js';
+import { ModelApiError, type ModelClient } from '../modelClient.js';
 
 export interface ToolRuntime {
   client: GputwClient;
   /** exec-in-instance is only registered when the operator opted in. */
   allowExec: boolean;
+  /** Model API client; the model tools are only registered when GPUTW_MODEL_KEY is set. */
+  models?: ModelClient;
 }
 
 /**
@@ -50,6 +53,7 @@ export async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> 
     return await fn();
   } catch (err) {
     if (err instanceof GputwApiError) return fail(err.toAgentMessage());
+    if (err instanceof ModelApiError) return fail(err.toAgentMessage());
     return fail(`Unexpected error: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

@@ -1,8 +1,8 @@
 {
   "name": "gputw",
-  "displayName": "GPUtw (Official)",
-  "version": "1.3.0",
-  "description": "Official GPUtw skill and MCP server — deploy and manage GPU instances on gputw.ai, move models into /vault, and debug the API, in natural language.",
+  "displayName": "GPUtw（官方）",
+  "version": "1.4.0",
+  "description": "GPUtw 官方 Skill 與 MCP 伺服器：用自然語言在 gputw.ai 部署與管理 GPU 執行個體、把模型搬進 /vault、呼叫主權模型 API，並除錯 API 錯誤。",
   "author": {
     "name": "Luke Lin",
     "url": "https://github.com/luke2023"
@@ -30,23 +30,31 @@
       ],
       "env": {
         "GPUTW_API_KEY": "${user_config.api_key}",
-        "GPUTW_MCP_ALLOW_EXEC": "${user_config.allow_exec}"
+        "GPUTW_MCP_ALLOW_EXEC": "${user_config.allow_exec}",
+        "GPUTW_MODEL_KEY": "${user_config.model_key}"
       }
     }
   },
   "userConfig": {
     "api_key": {
       "type": "string",
-      "title": "GPUtw API key",
-      "description": "A scoped key from the GPUtw dashboard → API Keys (starts with gputw_live_). Stored in secure storage, never written to plain config. Use the narrowest preset that fits: readonly to look, deploy to launch, operator to stop/restart, Upload token for CI uploads.",
+      "title": "GPUtw API 金鑰",
+      "description": "在 GPUtw 控制台 → API 金鑰建立（以 gputw_live_ 開頭）。存放在安全儲存區，不會寫進純文字設定。請用最小權限的 preset：只看用 readonly、部署用 deploy、停止 / 重啟用 operator、CI 上傳用 Upload token。",
       "sensitive": true,
       "required": true
     },
     "allow_exec": {
       "type": "boolean",
-      "title": "Allow running commands inside instances",
-      "description": "Exposes exec-in-instance, which runs commands as root inside your container and needs a key with the instances:exec scope (only the `full` preset grants it). Every call is written to your account audit trail. Leave off unless you need it.",
+      "title": "允許在執行個體內執行指令",
+      "description": "開啟 exec-in-instance：以 root 在你的容器內執行指令，需要具備 instances:exec scope 的金鑰（只有 full preset 有）。每次呼叫都會寫入帳號稽核紀錄。沒有需要就保持關閉。",
       "default": false
+    },
+    "model_key": {
+      "type": "string",
+      "title": "主權模型 API 金鑰（選填）",
+      "description": "在控制台 → API 與模型 → 主權模型建立（以 gtv_live_ 開頭）。設定後會多出影片與語音工具（依用量從 GPUtw 餘額扣款）。不需要就留空。",
+      "sensitive": true,
+      "required": false
     }
   }
 }

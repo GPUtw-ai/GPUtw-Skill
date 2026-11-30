@@ -1,6 +1,25 @@
-# SETUP — OpenAI Codex CLI、Google Gemini CLI、Cursor、GitHub Copilot
+繁體中文 ｜ [English](./SETUP.en.md)
 
-Claude Code 的安裝見 [README](./README.md#安裝)。以下平台以 `AGENTS.md` / `GEMINI.md` / 專案指令檔作為入口。
+# 安裝指南：Claude Code、Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai
+
+Claude Code 建議用外掛安裝（見 [README](./README.md#安裝claude-code-外掛)）。以下是其他安裝方式；Codex、Gemini 等平台以 `AGENTS.md` / `GEMINI.md` / 專案指令檔作為入口。
+
+## Claude Code（手動安裝 Skill）
+
+```bash
+# 個人全域（所有專案共用）
+git clone https://github.com/GPUtw-ai/GPUtw-Skill.git ~/.claude/skills/gputw
+# 或專案層級
+git clone https://github.com/GPUtw-ai/GPUtw-Skill.git .claude/skills/gputw
+```
+
+（選用）斜線指令：`cp ~/.claude/skills/gputw/commands/gputw-*.md ~/.claude/commands/`，提供 `/gputw-deploy`、`/gputw-monitor`、`/gputw-vault`、`/gputw-debug`。用外掛安裝時已包含，不需另外複製。
+
+> ⚠️ 外掛與手動安裝請只選一種：兩者同名，Claude Code 會以外掛為準、略過手動那份。
+
+## Claude.ai / Claude API（上傳 Skill）
+
+把本資料夾壓縮成 zip，在 Settings → Features → Skills 上傳。`SKILL.md` 的 frontmatter 只用規範允許的欄位，可直接上傳。更新時重新下載 zip 再上傳，於新對話生效。
 
 ## OpenAI Codex CLI
 
@@ -80,7 +99,7 @@ git clone https://github.com/GPUtw-ai/GPUtw-Skill.git .gputw-skill
 ## 版本固定
 
 ```bash
-cd .gputw-skill && git tag -l && git checkout v1.3.0
+cd .gputw-skill && git tag -l && git checkout v1.4.0
 ```
 
 ## 更新
@@ -92,6 +111,10 @@ cd .gputw-skill && git tag -l && git checkout v1.3.0
 | 釘在某個 tag | `git -C <資料夾> fetch --tags && git -C <資料夾> checkout <新版 tag>` |
 
 更新後開新的 CLI session，讓助理重新讀取 `AGENTS.md` / `GEMINI.md`。有接 MCP 伺服器的客戶端要重啟，伺服器才會換成新版（它直接從同一個資料夾的 `mcp/dist/stdio.mjs` 啟動）。專案層的 `AGENTS.md` / `GEMINI.md` 指向的是資料夾內的檔案，更新時不用改。
+
+## 主權模型 API 金鑰（選用）
+
+要讓助理或 MCP 伺服器呼叫主權模型 API（影片、語音），在控制台 → API 與模型 → 主權模型建立 `gtv_live_` 金鑰，設為環境變數 `GPUTW_MODEL_KEY`。它和 `GPUTW_API_KEY`（`gputw_live_`）是不同的金鑰。
 
 ## 其他框架
 

@@ -1,6 +1,6 @@
 # 09 · 帳號、點數與帳務、團隊、通知、支援
 
-> SNAPSHOT 2026-11 ｜ 來源：https://gputw.ai/en/docs/billing 、/teams 、/faq 、/support 、/api-keys ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
+> SNAPSHOT 2026-12 ｜ 來源：https://gputw.ai/en/docs/billing 、/teams 、/faq 、/support 、/api-keys ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
 
 ## 點數與計費規則
 
@@ -8,10 +8,26 @@
 - 運算費用在 `RUNNING` 期間計量；`stop` 或 `delete` 即停止。目錄與執行個體的 `hourlyPrice` / `hourlyRate` / `computeHourlyRate` 以 **USD/hr** 表示，點數餘額以 NT$ 顯示。
 - 另計：Vault 儲存（依大小）、超過內含額度的連接埠（見 [05](./05-ports-and-exposures.md)）、付費頻寬方案（`GET /config/deploy`）。
 - 餘額不足以支付下一個計費小時 → 執行個體進入 `INSUFFICIENT_FUNDS`；儲值後重啟。
-- 餘額 ≤ NT$0 時 Vault 資料保留 **10 天**後永久刪除（除非儲值）；通知會寫明確切的刪除日期。
+- 餘額 ≤ NT$0 時：任何會產生費用的動作（部署、重新啟動、Vault 上傳與網址匯入、主權模型 API）都無法開始（`402`，`code: INSUFFICIENT_BALANCE`）；查詢、停止、刪除不受影響。
+- 餘額 ≤ NT$0 時 Vault 資料保留 **10 天**（從未付款的帳號 **1 天**）；保留期間仍計費、餘額會變負數，補足後可取回，逾期永久刪除。通知會寫明確切的刪除日期。
+- **維護中不計費**：機器故障時執行個體進入維護中，運算計費暫停到恢復為止，不需要申請退款。
 - Vault 儲存費有級距：超過 `tier2ThresholdGb` 的部分用較低單價；目前月費看 `GET /vault/stats` 的 `storageNtdPerMonth`（見 [06](./06-vault-basics.md)）。
 - **儲值只能在控制台完成**（`POST /payments/checkout` 對 API 金鑰永遠 `403`）。
 - 低餘額提醒門檻可在控制台設定；`GET /config/features` 的 `lowBalanceThresholdNtd` 是平台預設值。
+
+### 額度種類（控制台帳務頁的標示）
+
+餘額裡可能有幾種限制用途的額度，帳務頁會標示出來：
+
+| 標示 | 意思 |
+|---|---|
+| （無標示） | 一般儲值餘額：台灣機房、海外機房、Vault、主權模型 API 都能用 |
+| **限台灣 GPU** | 只能用於台灣機房的 GPU，不能用在海外機房 |
+| **限指定 GPU** | 只能用於指定的 GPU 型號（例如問卷試用額度只限本站 RTX 3090），不適用其他 GPU、海外機房、Vault 或影片 API |
+
+- **新用戶試用額度**、**問卷試用額度**（註冊最後一步填答問卷）與**學研試用額度**都屬於限制用途的額度；金額與資格以官網與註冊流程顯示為準，不要自己報數字。
+- **學研 85 折**：以學校信箱（`.edu.tw`）註冊並完成學研身分驗證的帳戶，使用**台灣機房 GPU** 享 85 折；海外機房價格不變。條件以控制台顯示為準。
+- **海外機房**需先完成至少一次儲值（團隊成員以付款的團隊擁有者為準），且只能用付費餘額（`402 FOREIGN_REQUIRES_TOPUP`）；啟動時需有至少兩小時費用的可用餘額。見 [14](./14-overseas-dc.md)。
 
 ### 用 API 讀帳務（`billing:read`）
 
@@ -51,6 +67,10 @@
 ## 通知（`notifications:read`）
 
 `GET /notifications?limit=20&cursor=…&type=INSTANCE|PAYMENT|RESERVATION|WAITLIST|TICKET|SYSTEM` → `{ items[], unread, nextCursor }`；`PATCH /notifications/{id}/read`、`PATCH /notifications/read-all`。適合機器人把「機器可用了」「餘額低」等事件轉到 Slack。
+
+## 服務狀態
+
+平台狀態與各項服務的可用率：https://gputw.ai/zh-TW/status 。懷疑是平台問題（不是自己的程式）時先看這頁。
 
 ## 支援與需求
 

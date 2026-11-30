@@ -1,6 +1,6 @@
 # 03 · 執行個體生命週期：部署、狀態、停止、重啟、刪除
 
-> SNAPSHOT 2026-11 ｜ 來源：https://gputw.ai/en/docs/rest-api-quickstart 、/instances 、/templates 、/instance-status-oom 、/ssh-access 、公開 Instance runtime API 文件 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
+> SNAPSHOT 2026-12 ｜ 來源：https://gputw.ai/en/docs/rest-api-quickstart 、/instances 、/templates 、/instance-status-oom 、/ssh-access 、公開 Instance runtime API 文件 ｜ 生成程式碼前請 web_fetch 來源頁面確認最新規格
 
 ## 狀態機
 
@@ -22,7 +22,7 @@ POST /instances/create
 | 狀態 | 計費 | 可做的事 |
 |---|---|---|
 | `DEPLOYING` | 自訂映像從拉取開始計；範本部署成功後才開始 | 輪詢 `/status`；可 `stop` / `delete` |
-| `RUNNING` | **計費中** | exec、ports、exposures、pod restart、stop、delete、reconfigure |
+| `RUNNING` | **計費中** | exec、ports、exposures、容器重啟（保留 `/workspace`）、stop、delete、reconfigure |
 | `STOPPED` | 不計費；`/workspace` 已刪除 | restart（同機或換機）、reconfigure、delete |
 | `FAILED` | 不計費（部署逾時不收費） | 讀 `/logs?previous=1`、`/events`、startup log；restart / delete |
 | `TERMINATED` | 不計費 | 不再出現在 `GET /instances` |
@@ -44,13 +44,14 @@ curl -fsS -X POST "$API/instances/create" -A "my-automation/1.0" \
 
 | 欄位 | 必填 | 說明 |
 |---|---|---|
-| `nodeId` | ✅ | 來自 `GET /nodes/available`（[02](./02-catalog-and-capacity.md)） |
+| `nodeId` | ✅（台灣機房） | 來自 `GET /nodes/available`（[02](./02-catalog-and-capacity.md)）。海外機房改用 `catalogId` + `region`，見 [14](./14-overseas-dc.md) |
 | `templateId` ｜ `template` ｜ `customImage` | 三選一 | 範本 UUID ｜ 範本的 `dockerImage` 字串（例 `gputw/pytorch:latest`）｜ 自帶映像物件（見下） |
 | `bandwidthMbps` | 選填 | 必須是 `GET /config/deploy` 的 `bandwidthOptions` 之一（目前 `100` 內含、`400` 付費）；省略 = 內含值 |
-| `shmSizeGb` | 選填 | `/dev/shm` 大小，不可超過執行個體 RAM |
+| `shmSizeGb` | 選填 | `/dev/shm` 大小（預設 8 GB），不可超過執行個體 RAM；實際用量計入執行個體 RAM。見下方 §`/dev/shm` |
 | `ports` | 選填 | 要開的 HTTP 連接埠陣列（`1024–65535`，排除 `2222`, `6443`, `9000–9999`；每台最多 20 個） |
 | `name` | 選填 | 顯示名稱，≤ 40 字（例 `training-1`）。省略 → 伺服器給下一個空的 `GPU 1`、`GPU 2`…（刪掉 `GPU 2` 後這個號碼會被重用）。純標籤，**不能當冪等鍵**，也不影響 SSH 使用者名稱（仍是 `pod-<id>`） |
 | `autoStopHours` ｜ `autoStopAt` | 選填，二選一 | 自動停止計時器：幾小時後（數字，可帶小數）或 ISO 8601 時間（含時區）。必須在 **10 分鐘後到 30 天內**。見下方 §自動停止 |
+| `vaultSyncAck` | 選填 | 只在收到 `428 VAULT_SYNC_PENDING` 且使用者同意後才帶 `true`。見下方 §最新的檔案還在同步中 |
 
 回應 `201`，`data` 是執行個體的基本欄位：`id`, `nodeId`, `status`（`DEPLOYING`）, `hourlyRate`, `gpuCount`, `cpuCores`, `ramGb`, `diskSizeGb`, `shmSizeGb`, `bandwidthMbps`, `template`（範本或自訂映像的映像參考）, `isByoImage`, `allowedPorts[]`, `portAccess`, `createdAt`。`node{…}`, `exposures[]`, `computeHourlyRate`, `webUiEnabled` / `webUiPort` 與 `deployPhase` 要用 `GET /instances/{id}` 取得。
 
@@ -146,6 +147,8 @@ curl -fsS -X POST "$API/instances/create" -A "my-automation/1.0" \
 | `403` | `Instance limit reached…` | 帳號執行個體數上限；刪除不用的（`STOPPED` / `FAILED` 也算） |
 | `400` | `Auto-stop time must be at least 10 minutes from now` / `…within 30 days` / `Send autoStopAt or autoStopHours, not both` | 修正計時器 |
 | `503` | `Selected node is not available` | 機器下線 / 維護 → 換機器 |
+| `428` | `code: "VAULT_SYNC_PENDING"`, `details.etaMinutes` | 最新的 `/vault` 檔案還在同步，**什麼都還沒建立、沒收費**。等一下再送同一個請求，或帶 `"vaultSyncAck": true` 立即啟動 |
+| `503` | `code: "VAULT_SITE_UNAVAILABLE"` | 該機器的儲存空間維護中，`vaultSyncAck` 無法略過 → 換機器或稍後再試 |
 | `400` | `Reserved or invalid port(s)…` / `Too many ports — max 20 per instance` | 修正 `ports` |
 | `400` | `"<template>" requires a newer GPU (compute capability ≥ N)` | 換範本或換 GPU |
 | `400` | `Custom image must enable SSH or declare a Web UI port` | 補 `sshEnabled` 或 `webUiEnabled`+`webUiPort` |
@@ -156,16 +159,47 @@ curl -fsS -X POST "$API/instances/create" -A "my-automation/1.0" \
 
 用 **`GET /instances/{id}/status`**（輕量，專為輪詢設計），每 5 秒一次；不要輪詢 `GET /instances`。詳見 [04](./04-instance-runtime.md)。`status` 與 `podPhase` 不一致時就是出問題的時候；`failureReason` 會給 `FAILED_SCHEDULING_MEMORY` / `IMAGE_PULL_FAILED` / `CONTAINER_CRASHING` / `POD_FAILED`。
 
+## 最新的檔案還在同步中（`428`）
+
+你的 `/vault` 會保存在不只一個地方。當選定的機器讀取的那一份還沒收到你最新寫入的檔案時，`POST /instances/create` 回 `428`，帶 `code: "VAULT_SYNC_PENDING"` 與 `details.etaMinutes`（預估分鐘數）。**系統尚未建立任何資源，也未收費。**
+
+- 稍候再送出同一個請求；或
+- 加 `"vaultSyncAck": true` 立即啟動：最近幾分鐘寫入的檔案可能暫時看不到，同步完成後會自動出現。
+
+`POST /instances/linked`、`POST /instances/{id}/restart`（兩種 `mode`）、以及用來啟動已停止執行個體的 `PUT /instances/{id}` 也接受同一個欄位。`503` + `code: "VAULT_SITE_UNAVAILABLE"` 代表該機器的儲存空間維護中，`vaultSyncAck` 無法略過——換機器或稍後再試。
+
+> 🤖 **給 AI**：收到 `428` 時不要自動帶 `vaultSyncAck` 重送；先告訴使用者預估時間，問他要等還是立即啟動。
+
+## `/dev/shm`（共享記憶體）
+
+- `shmSizeGb` 是**上限不是預留量**；寫進 `/dev/shm` 的資料計入執行個體 RAM，寫滿可能讓程序被 OOM。
+- 執行中的執行個體在控制台「重新設定」只改 `/dev/shm` 大小時**即時調整**：不重建容器，所有檔案與已安裝套件都保留。新大小比 `/dev/shm` 目前存放的資料還小 → 拒絕、不做任何變更，先清出空間。
+- 控制台可開「`/dev/shm` 快滿時自動 +1 GB」（最多到 RAM 大小、不另外計費）與「用量降低後自動縮回設定值」（連續 10 分鐘低於設定值才縮回，不刪除檔案）。
+- API 上：`GET /instances/{id}/resources` 的 `allocated.shmSizeGb` 是**目前實際大小**，`allocated.shmBaseGb` 是使用者自己的設定值（見 [04](./04-instance-runtime.md)）。
+
+## 只在控制台的功能
+
+以下功能目前在控制台操作；本 skill 未收錄對應的 API，請引導使用者到控制台：
+
+| 功能 | 說明 |
+|---|---|
+| **私人網路** | 執行個體列上開啟後，同一帳號下也開啟私人網路的執行個體可以直接互連（任何 TCP 連接埠），例如一台跑推論伺服器、另一台呼叫它。只限自己的機器，其他用戶連不進來。僅台灣機房；海外機房不支援 |
+| **Vault 資料夾同步** | 部署時（或之後在執行個體的「檔案同步」）選 Vault 資料夾：開機後複製到本機磁碟，SSH 與網頁介面不必等它完成。「同步」= 每次開機都複製、變更可存回 Vault；「只複製一次」= 不存回。停止 / 刪除前會先把同步資料夾存回 Vault（最多約 10 分鐘，這段時間不計費），也可選「不儲存直接停止」 |
+| **換映像時保留 `/workspace`** | 「重新設定」換映像時勾選；映像內另外安裝的套件需重裝 |
+| **`/dev/shm` 即時調整與自動擴縮** | 見上方 §`/dev/shm` |
+| **SSH 金鑰的範圍與期限** | 每把 SSH 金鑰可限定「指定執行個體」或「全部執行個體」，並設有效期限（1 天、7 天、30 天、自訂或永久），到期自動失效——適合把一台機器暫時分享給別人 |
+| **執行個體指標警示** | 例如磁碟 90% 提醒 |
+
 ## 停止、刪除、重啟、重新設定（`instances:manage`）
 
 | 動作 | 呼叫 | 條件 / 效果 |
 |---|---|---|
 | 停止 | `POST /instances/stop` `{ "instanceId": "…" }` | 任何狀態（`TERMINATED` 除外）；停止計費、保留紀錄與設定可重啟。**容器移除、`/workspace` 刪除**，只有 `/vault` 留下 |
 | 刪除 | `POST /instances/delete` `{ "instanceId": "…" }` | 終止並移除紀錄；`/workspace` 消失、`/vault` 不受影響 |
-| 重啟 | `POST /instances/{id}/restart` `{ "mode": "same" }` 或 `{ "mode": "alternative", "nodeId": "…" }`（可加 `templateId`/`template`, `bandwidthMbps`, `shmSizeGb`） | 須 `STOPPED` / `FAILED`；`alternative` 會建立**新**執行個體（`201`）。先用 `GET /instances/{id}/restart-options` 看原機是否可用與替代方案；此端點也接受 `instances:create` |
-| 重新設定 | `PUT /instances/{id}` `{ "templateId"?, "template"?, "customImage"?, "bandwidthMbps"?, "shmSizeGb"? }` | 須 `RUNNING`/`STOPPED`/`FAILED`；重建容器。見下方 §原地換成自訂映像 |
+| 重啟 | `POST /instances/{id}/restart` `{ "mode": "same" }` 或 `{ "mode": "alternative", "nodeId": "…" }`（可加 `templateId`/`template`, `bandwidthMbps`, `shmSizeGb`, `vaultSyncAck`） | 須 `STOPPED` / `FAILED`；`alternative` 會建立**新**執行個體（`201`）。先用 `GET /instances/{id}/restart-options` 看原機是否可用與替代方案；此端點也接受 `instances:create` |
+| 重新設定 | `PUT /instances/{id}` `{ "templateId"?, "template"?, "customImage"?, "bandwidthMbps"?, "shmSizeGb"?, "vaultSyncAck"? }` | 須 `RUNNING`/`STOPPED`/`FAILED`。換映像會重建容器（見下方 §原地換成自訂映像）；只改頻寬即時生效、不重啟；只改 `/dev/shm` 見 §`/dev/shm` |
 | 改名 | `PATCH /instances/{id}/name` `{ "name": "llama-finetune" }` | 任何狀態；≤ 40 字（超過 → `400 Name must be at most 40 characters`）；`""` 重設為下一個 `GPU N` |
-| 容器重建 | `POST /instances/{id}/pod/restart` | 以相同映像與連接埠重建容器；**`/workspace` 會清空**。自訂映像不適用（憑證已清除，改用 `PUT` 指定範本或重新部署） |
+| 容器重建 | `POST /instances/{id}/pod/restart` `{ "keepWorkspace"?: false }` | 以相同映像與連接埠原地重建容器；**預設保留 `/workspace`（含 `/home`、`/root`）**，`/workspace` 以外安裝的套件（apt、系統 Python 的 pip）恢復成映像原狀。保留不了（機器磁碟太滿、或 `/workspace` 超過磁碟上限）→ 呼叫失敗、容器不變；確定要清空才帶 `keepWorkspace: false` 重試。自訂映像不適用（憑證已清除，改用 `PUT` 指定範本或重新部署） |
 
 停止/刪除已終止的執行個體 → `400 Instance already terminated`。
 
@@ -179,7 +213,8 @@ curl -X PUT "$API/instances/<id>" -A my-automation/1.0 \
 
 - `customImage` 與 `create` 的物件完全相同（[§自帶映像](#自帶映像-customimage)）；不能和 `templateId` / `template` 同時給。
 - 執行中的機器在**同一台**重新部署，**不會**先停止，所以 GPU 一直保留給你（`RUNNING` → `DEPLOYING` → `RUNNING`）。以前要先 stop，而 stop 會把 GPU 釋放給下一個人。
-- 容器會重建：`/workspace`、`/home`、`/root` 不保留（同停止），`/vault` 保留。
+- 容器會重建。依官方 API 文件，透過 API 換映像時 `/workspace`、`/home`、`/root` 不保留（同停止），`/vault` 保留；先把要留的東西複製到 `/vault`。
+- 控制台的「重新設定」換映像時有 **「保留 /workspace」** 選項：`/workspace` 會放回新的容器，但映像內另外安裝的套件（pip、apt）需要重裝。要這個行為請引導使用者用控制台。
 - 需要 `instances:manage` **加** `instances:create`（缺 → `403 API key missing required scope: instances:create …`）。
 - 拉取計費同自訂映像部署：成功不另收；45 分鐘內沒起來會收部署中的時間。映像起不來 → `FAILED` 且 GPU 釋放，所以先 `POST /instances/validate-image`。
 - 反過來用 `templateId` 換回官方範本時，存著的 registry 憑證會一併刪除。
@@ -234,7 +269,7 @@ POST /instances/linked
 - 每台容器內有 `GPUTW_LINK_NNODES`, `GPUTW_LINK_RANK`, `GPUTW_LINK_ADDR`, `GPUTW_LINK_PEERS`, `MASTER_ADDR`, `MASTER_PORT` 等環境變數，可直接給 `torchrun --nnodes=$GPUTW_LINK_NNODES --node_rank=$GPUTW_LINK_RANK --master_addr=$MASTER_ADDR --master_port=$MASTER_PORT` 使用。
 - 錯誤：`409 This linked group is not free right now` / `Someone is renting this linked group right now…` → 稍後再查 `link-offers`；`404 Linked group not available`。
 
-> ⚠️ **停止、刪除、重啟、重新設定、`pod/restart` 都會清空 `/workspace`**——只有 `/vault` 會留下。停止前把要保留的東西複製到 `/vault`。
+> ⚠️ **停止、刪除、重啟（`restart`）、透過 API 換映像都會清空 `/workspace`**——只有 `/vault` 會留下。停止前把要保留的東西複製到 `/vault`。容器重啟（`pod/restart`）預設保留 `/workspace`；控制台換映像可勾「保留 /workspace」。
 >
 > 💡 停止 vs 刪除：「之後要用同樣設定重開」→ stop（保留紀錄與設定）；「不再需要這筆紀錄」→ delete。兩者都會停止運算計費，也都會刪除 `/workspace`。
 
@@ -242,7 +277,7 @@ POST /instances/linked
 
 | 路徑 | 生命週期 | 用途 |
 |---|---|---|
-| `/workspace` | 只活在目前這個容器；**停止、刪除、重啟、重新設定都會消失** | 環境建置、解壓、每個 epoch 都讀的資料（本機磁碟快） |
+| `/workspace` | 執行個體自己的磁碟；**停止、刪除、重啟、換映像都會消失**（容器重啟預設保留） | 環境建置、解壓、每個 epoch 都讀的資料（本機磁碟快） |
 | `/vault` | 持久化、跨執行個體共享、獨立於 GPU 機器 | 資料集、checkpoint、模型權重、輸出。「丟了要重載或重訓的東西放 `/vault`」 |
 
 ### OOM 與主機故障（來源：Status & OOM 頁）
@@ -255,7 +290,7 @@ POST /instances/linked
 ssh pod-<instance-id>@ssh.gputw.ai -p 2222
 ```
 
-- 只接受公開金鑰登入（無密碼）。金鑰在**控制台 → SSH 金鑰**加入（API 金鑰無法管理），加入 / 移除後對執行中的執行個體立即生效，不需重新部署。
+- 只接受公開金鑰登入（無密碼）。金鑰在**控制台 → SSH 金鑰**加入（API 金鑰無法管理），加入 / 移除後對執行中的執行個體立即生效，不需重新部署。每把金鑰可限定可登入的執行個體與有效期限（見上方 §只在控制台的功能）。
 - 範本映像以其預設使用者登入；自訂映像以 `root` 登入。
 - `Permission denied` → 確認控制台的公開金鑰與本機私鑰配對、執行個體是 `RUNNING`。
 - SCP / rsync 也走 `2222`，可直接寫入 `/vault` 或 `/workspace`。

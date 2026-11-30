@@ -145,7 +145,13 @@ export class GputwClient {
     }
 
     const text = await safeText(res);
-    let env: { success?: boolean; data?: unknown; error?: string | null };
+    let env: {
+      success?: boolean;
+      data?: unknown;
+      error?: string | null;
+      code?: string;
+      details?: Record<string, unknown>;
+    };
     try {
       env = JSON.parse(text) as typeof env;
     } catch {
@@ -153,7 +159,13 @@ export class GputwClient {
       throw new GputwApiError(res.status, text, false);
     }
     if (!res.ok || env.success !== true) {
-      throw new GputwApiError(res.status, env.error ?? text, true);
+      throw new GputwApiError(
+        res.status,
+        env.error ?? text,
+        true,
+        typeof env.code === 'string' ? env.code : undefined,
+        env.details && typeof env.details === 'object' ? env.details : undefined
+      );
     }
     return env.data as T;
   }
