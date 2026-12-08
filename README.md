@@ -1,35 +1,94 @@
+[![GPUtw MCP for Windows banner](assets/banner.png)](#quick-start)
+
 # GPUtw MCP for Windows
 
-一個可攜的 Windows x64 套件。Rust 執行檔負責啟動、轉接 stdio 和顯示通知區圖示，套件內附 GPUtw 官方 MCP 1.2.0 與 Node.js 22.23.5。一般使用只需要解壓縮並設定 MCP 用戶端。
+**English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-## 在 Codex 使用
+[![Windows x64](https://img.shields.io/badge/Windows-x64-1769e0?style=flat-square)](#quick-start)
+[![Rust MSVC](https://img.shields.io/badge/Rust-MSVC-d04a22?style=flat-square&logo=rust&logoColor=white)](#build-and-test)
+[![MCP stdio](https://img.shields.io/badge/MCP-stdio-147d85?style=flat-square)](#architecture)
+[![GPUtw upstream](https://img.shields.io/badge/Upstream-GPUtw-2555b3?style=flat-square)](https://github.com/GPUtw-ai/GPUtw-Skill/releases)
 
-在解壓縮後的 `GPUtw-MCP` 資料夾透過 PowerShell 執行以下命令。
+A portable Windows launcher for the official GPUtw MCP server. The Rust launcher starts the server when an MCP client connects and gives you one notification-area icon to see its status, stop it, and check upstream releases. The archive includes the official server and the Node.js runtime it uses.
 
-```powershell
-codex mcp add gputw -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
-codex mcp get gputw
+## Quick start
+
+1. Extract `GPUtw-MCP-windows-x64.zip` and keep the entire `GPUtw-MCP` folder together.
+2. Open PowerShell in that folder and register the launcher with Codex.
+
+   ```powershell
+   codex mcp add gputw -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+   codex mcp get gputw
+   ```
+
+3. Restart Codex and ask it to query the public GPU catalog with `list-gpus`. For another stdio MCP client, use the absolute path to `gputw-mcp.exe` as the command and `--stdio` as its argument.
+
+Public catalog queries work without a key. For account tools, set `GPUTW_API_KEY` in your Windows user environment before reopening the MCP client.
+
+## Notification area
+
+| Status or action | Behavior |
+| --- | --- |
+| Amber indicator | The MCP server is starting. |
+| Green indicator | The official server has responded to MCP initialization. |
+| **關閉 GPUtw MCP** · Stop GPUtw MCP | Stops every local MCP session started by this package and removes the icon. Cloud GPU instances keep running. |
+| **檢查官方更新** · Check upstream updates | Checks the official GitHub and npm versions immediately. |
+| **官方發行紀錄** · Upstream release notes | Opens the GPUtw GitHub Releases page. |
+
+Clients in the same Windows session share one icon. The last disconnect removes it. If the icon is hidden, expand the notification-area overflow on the taskbar.
+
+## Architecture
+
+```text
+MCP client ── stdio ── Rust launcher ── stdio ── Official GPUtw MCP
+                            └── Windows tray and update notifications
 ```
 
-重新開啟 Codex，再開一個新聊天。可以請 Codex 用 GPUtw 的 `list-gpus` 查詢公開 GPU 目錄。其他支援 stdio 的 MCP 用戶端，把命令設為 `gputw-mcp.exe` 的絕對路徑，參數填 `--stdio`。
+This repository maintains the Windows integration and packaging. GPUtw maintains the MCP tools and API behavior in its own repository. [upstream.json](upstream.json) pins the upstream GitHub release tag, MCP npm version, source commits, and integrity checks used for the bundle. GitHub publishes the Skill repository release and npm publishes the MCP server, so the version numbers can advance independently. [GPUtw MCP documentation](https://gputw.ai/zh-TW/docs/ai-assistant)
 
-讀取帳號資訊或管理 GPUtw 資源時，請先設定使用者環境變數 `GPUTW_API_KEY`。若從桌面啟動 MCP 用戶端，可用 Windows 的「編輯您帳戶的環境變數」設定。公開 GPU 目錄可免金鑰查詢。
+## Upstream updates
 
-## 通知區圖示
+The launcher checks for stable releases in the background while MCP is connected, at most once per day per Windows user. It displays a notification for a newer GitHub release or MCP npm package. The packaged server remains in service until you build and deploy an updated archive.
 
-- MCP 用戶端啟動伺服器時，Windows 工作列右側會自動顯示圖示。黃燈表示正在建立 MCP 連線，綠燈表示伺服器已回覆初始化。若 Windows 將圖示收合，請展開「顯示隱藏的圖示」。
-- 同一個 Windows 工作階段只會顯示一個圖示。若有數個 MCP 用戶端，伺服器分別處理各自的連線，最後一個連線關閉時圖示才會消失。
-- 在圖示上點右鍵，選 **關閉 GPUtw MCP**，會結束這個套件啟動的所有本機 MCP 連線與圖示。雲端 GPU 執行個體照常運作。重新連線時，MCP 用戶端會重新啟動伺服器和圖示。
-- 若伺服器啟動失敗，錯誤會出現在用戶端的 MCP 日誌。
+To check both sources from the extracted folder, run the following command.
 
-## 從原始碼組裝
+```powershell
+& .\gputw-mcp.exe --check-updates | ConvertFrom-Json
+```
 
-準備 Windows x64 Rust MSVC 工具鏈、npm 和 PowerShell 7，然後在原始碼目錄執行以下命令。
+### Update the bundled release
+
+1. Review the [official GitHub release notes](https://github.com/GPUtw-ai/GPUtw-Skill/releases) and pick the exact tag and npm version to bundle. Preview that pair from the source checkout. The following example uses the existing `v1.3.0` and `1.2.0` pins.
+
+   ```powershell
+   .\update-upstream.ps1 -RepoTag v1.3.0 -McpVersion 1.2.0
+   ```
+
+2. Open the generated `candidate-upstream.json` and `bundle-imports.txt` in the printed preview folder. Review the source commits, standalone bundle imports, and embedded dependency notices before applying the candidate.
+
+   ```powershell
+   .\update-upstream.ps1 -ReviewedManifest 'path\to\candidate-upstream.json'
+   .\package-windows.ps1 -VerifyUpstream
+   ```
+
+3. Rebuild, run the desktop integration test, and commit the pins and any required compatibility changes. Close active MCP sessions before replacing an installed bundle.
+
+## Build and test
+
+Use Windows x64, the Rust MSVC toolchain, the Windows SDK, PowerShell 7, and Windows `tar.exe`. The first build needs access to the pinned upstream downloads.
 
 ```powershell
 .\package-windows.ps1
+cargo test --locked --manifest-path tray/Cargo.toml
+python -m unittest discover -s tests -v
 ```
 
-輸出位於 `dist/GPUtw-MCP` 與 `dist/GPUtw-MCP-windows-x64.zip`。請一起移動整個 `GPUtw-MCP` 資料夾，官方伺服器和 Node.js 由 `runtime` 子目錄載入。
+The build produces `dist/GPUtw-MCP` and `dist/GPUtw-MCP-windows-x64.zip`. The desktop integration test needs Python 3.10+ and a Windows session with Explorer running. It checks MCP initialization, tray registration, multi-client shutdown, and reconnection.
 
-[GPUtw 官方 MCP 文件](https://gputw.ai/zh-TW/docs/ai-assistant) · [Codex MCP 設定](https://developers.openai.com/codex/mcp)
+## Contributing
+
+Include the launcher version, the packaged `upstream.json`, Windows version, MCP client, and reproduction steps in bug reports. Remove API keys and account-specific data from any logs you share. For changes to stdio or the notification icon, run the desktop integration test before submitting.
+
+## License and attribution
+
+The distribution includes the licenses and notices for GPUtw MCP, Node.js, and bundled dependencies in `licenses/`. A license for the independently maintained Windows launcher has yet to be selected.

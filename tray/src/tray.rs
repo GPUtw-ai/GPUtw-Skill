@@ -1,7 +1,10 @@
-use std::cell::Cell;
+use crate::updates::{self, Cache, Report, Source};
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{SetEvent, WaitForSingleObject};
@@ -9,9 +12,25 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TRAY_MESSAGE: u32 = WM_APP + 1;
+const UPDATE_READY: u32 = WM_APP + 2;
 const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 const EXIT: usize = 1;
+const CHECK_UPDATES: usize = 2;
+const RELEASE_NOTES: usize = 3;
 const MENU_TIMER: usize = 1;
+const UPDATE_TIMER: usize = 2;
+const STARTING_ICON: u16 = 102;
+const CONNECTED_ICON: u16 = 103;
+
+struct CheckResult {
+    cache: Cache,
+    report: Option<io::Result<Report>>,
+}
+
+struct PendingCheck {
+    result: Receiver<CheckResult>,
+    manual: bool,
+}
 
 pub struct Lifetime {
     pub quit: HANDLE,
@@ -30,23 +49,27 @@ struct Notification {
     ready: Cell<bool>,
     shown: Cell<Option<bool>>,
     taskbar_created: u32,
+    updates_timer_started: Cell<bool>,
+    update_check: RefCell<Option<PendingCheck>>,
 }
 
 impl Tray {
     pub fn new(class_name: &str, lifetime: Lifetime) -> io::Result<Self> {
+        let instance = unsafe { GetModuleHandleW(null()) };
         let mut notification = Box::new(Notification {
             lifetime,
-            icons: [[226, 155, 31], [0, 158, 104]].map(status_icon),
+            icons: [STARTING_ICON, CONNECTED_ICON].map(|id| small_icon(instance, id)),
             ready: Cell::new(false),
             shown: Cell::new(None),
             taskbar_created: unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) },
+            updates_timer_started: Cell::new(false),
+            update_check: RefCell::new(None),
         });
         if notification.icons.iter().any(|icon| icon.is_null()) {
             return Err(io::Error::last_os_error());
         }
         let class_name = wide(class_name);
         let window = unsafe {
-            let instance = GetModuleHandleW(null());
             let class = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 hInstance: instance,
@@ -82,7 +105,12 @@ impl Tray {
 
     pub fn refresh(&self, ready: bool) -> bool {
         self.notification.ready.set(ready);
-        self.notification.render(self.window)
+        let shown = self.notification.render(self.window);
+        if shown && ready && !self.notification.updates_timer_started.replace(true) {
+            self.notification.begin_check(self.window, false);
+            unsafe { SetTimer(self.window, UPDATE_TIMER, updates::TIMER_INTERVAL_MS, None) };
+        }
+        shown
     }
 }
 
@@ -138,6 +166,82 @@ impl Notification {
         }
     }
 
+    fn begin_check(&self, window: HWND, manual: bool) {
+        if !manual && !updates::automatic_checks_enabled() {
+            return;
+        }
+        let mut pending = self.update_check.borrow_mut();
+        if let Some(task) = pending.as_mut() {
+            task.manual |= manual;
+            return;
+        }
+        let (sender, result) = mpsc::channel();
+        let window_id = window as usize;
+        let launch = thread::Builder::new()
+            .name("GPUtw upstream check".into())
+            .spawn(move || {
+                let cache = Cache::load();
+                let report = (manual || cache.is_due()).then(updates::check);
+                if sender.send(CheckResult { cache, report }).is_ok() {
+                    unsafe { PostMessageW(window_id as HWND, UPDATE_READY, 0, 0) };
+                }
+            });
+        if launch.is_ok() {
+            *pending = Some(PendingCheck { result, manual });
+        } else if manual {
+            show_update_notice(window, "無法檢查官方更新", "請稍後再試。");
+        }
+    }
+
+    fn finish_check(&self, window: HWND) {
+        let (result, manual) = {
+            let mut pending = self.update_check.borrow_mut();
+            let Some(task) = pending.as_ref() else {
+                return;
+            };
+            let result = match task.result.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            let manual = task.manual;
+            *pending = None;
+            (result, manual)
+        };
+        let Some(CheckResult { mut cache, report }) = result else {
+            return;
+        };
+        let Some(report) = report else {
+            if manual {
+                self.begin_check(window, true);
+            }
+            return;
+        };
+        match report {
+            Ok(report) => {
+                let mut notified = false;
+                if manual || cache.newly_available(&report) {
+                    let title =
+                        if report.repo.available().is_some() || report.mcp.available().is_some() {
+                            "GPUtw 有官方更新"
+                        } else {
+                            "GPUtw 官方版本"
+                        };
+                    let repo = source_message("官方專案", "v", &report.repo);
+                    let mcp = source_message("官方 MCP", "", &report.mcp);
+                    notified = show_update_notice(window, title, &format!("{repo}\n{mcp}"));
+                }
+                cache.record(notified.then_some(&report));
+            }
+            Err(_) => {
+                if manual {
+                    show_update_notice(window, "無法檢查官方更新", "無法讀取套件內的版本資料。");
+                }
+                cache.record(None);
+            }
+        }
+    }
+
     fn menu(&self, window: HWND, position: Option<POINT>) {
         unsafe {
             let menu = CreatePopupMenu();
@@ -145,6 +249,19 @@ impl Notification {
                 return;
             }
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(self.label()).as_ptr());
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                CHECK_UPDATES,
+                wide("檢查官方更新").as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                RELEASE_NOTES,
+                wide("官方發行紀錄").as_ptr(),
+            );
             AppendMenuW(menu, MF_SEPARATOR, 0, null());
             AppendMenuW(menu, MF_STRING, EXIT, wide("關閉 GPUtw MCP").as_ptr());
             let point = position.unwrap_or_else(|| {
@@ -166,8 +283,11 @@ impl Notification {
                     null(),
                 );
                 KillTimer(window, MENU_TIMER);
-                if command as usize == EXIT {
-                    self.request_close();
+                match command as usize {
+                    CHECK_UPDATES => self.begin_check(window, true),
+                    RELEASE_NOTES => open_releases(window),
+                    EXIT => self.request_close(),
+                    _ => {}
                 }
             }
             PostMessageW(window, WM_NULL, 0, 0);
@@ -193,6 +313,41 @@ fn icon_data(window: HWND) -> NOTIFYICONDATAW {
     }
 }
 
+fn source_message(label: &str, prefix: &str, source: &Source) -> String {
+    let current = source.current;
+    match &source.latest {
+        Ok(latest) if *latest == current => format!("{label} {prefix}{current}（最新版）"),
+        Ok(latest) => format!("{label} {prefix}{current}，上游 {prefix}{latest}"),
+        Err(_) => format!("{label} {prefix}{current}，無法查詢"),
+    }
+}
+
+fn show_update_notice(window: HWND, title: &str, message: &str) -> bool {
+    let mut data = icon_data(window);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_INFO;
+    for (target, value) in data.szInfoTitle.iter_mut().zip(title.encode_utf16()) {
+        *target = value;
+    }
+    for (target, value) in data.szInfo.iter_mut().zip(message.encode_utf16()) {
+        *target = value;
+    }
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
+}
+
+fn open_releases(window: HWND) {
+    unsafe {
+        ShellExecuteW(
+            window,
+            wide("open").as_ptr(),
+            wide(updates::RELEASE_URL).as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 unsafe extern "system" fn window_proc(
     window: HWND,
     message: u32,
@@ -209,8 +364,12 @@ unsafe extern "system" fn window_proc(
     };
     match message {
         WM_CLOSE => notification.request_close(),
+        UPDATE_READY => notification.finish_check(window),
         TRAY_MESSAGE => {
             let event = lparam as u32 & 0xffff;
+            if event == NIN_BALLOONUSERCLICK {
+                open_releases(window);
+            }
             if matches!(
                 event,
                 WM_CONTEXTMENU | WM_RBUTTONUP | NIN_SELECT | NIN_KEYSELECT
@@ -231,7 +390,9 @@ unsafe extern "system" fn window_proc(
                 unsafe { EndMenu() };
             }
         }
+        WM_TIMER if wparam == UPDATE_TIMER => notification.begin_check(window, false),
         WM_DESTROY => unsafe {
+            KillTimer(window, UPDATE_TIMER);
             Shell_NotifyIconW(NIM_DELETE, &icon_data(window));
         },
         WM_NCDESTROY => {
@@ -272,24 +433,15 @@ pub fn show_usage() {
     }
 }
 
-fn status_icon(rgb: [u8; 3]) -> HICON {
-    // A 32-bit DIB with an alpha channel and a 1-bit AND mask.
-    const SIDE: i32 = 32;
-    let mut dib = Vec::new();
-    for value in [40, SIDE, SIDE * 2] {
-        dib.extend(value.to_le_bytes());
+fn small_icon(instance: HINSTANCE, resource_id: u16) -> HICON {
+    unsafe {
+        LoadImageW(
+            instance,
+            usize::from(resource_id) as *const u16,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR,
+        )
     }
-    dib.extend(1u16.to_le_bytes());
-    dib.extend(32u16.to_le_bytes());
-    dib.resize(40, 0);
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let radius = (f64::from(x) - 15.5).hypot(f64::from(y) - 15.5);
-            let alpha = ((13.5 - radius).clamp(0.0, 1.0) * 255.0) as u8;
-            let [r, g, b] = if radius > 10.8 { [245, 247, 250] } else { rgb };
-            dib.extend([b, g, r, alpha]);
-        }
-    }
-    dib.resize(dib.len() + 4 * SIDE as usize, 0);
-    unsafe { CreateIconFromResourceEx(dib.as_ptr(), dib.len() as u32, 1, 0x00030000, 16, 16, 0) }
 }

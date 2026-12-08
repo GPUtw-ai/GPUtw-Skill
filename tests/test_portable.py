@@ -220,6 +220,7 @@ class Session:
 class PortableMcpTests(unittest.TestCase):
     def test_stdio_and_tray_share_lifecycle(self):
         self.assertTrue(EXE.is_file(), f"Portable executable not found at {EXE}")
+        upstream = json.loads(EXE.with_name("upstream.json").read_text(encoding="utf-8-sig"))
         instance = f"test-{uuid4().hex}"
         class_name = f"GPUtwMcpTrayWindow.{instance}"
 
@@ -235,10 +236,9 @@ class PortableMcpTests(unittest.TestCase):
             def start():
                 session = Session(instance)
                 stack.callback(session.cleanup)
-                self.assertEqual(session.initialize()["serverInfo"]["version"], "1.2.0")
+                self.assertEqual(session.initialize()["serverInfo"]["version"], upstream["mcpVersion"])
                 tools = {tool["name"] for tool in session.list_tools()}
                 self.assertIn("list-gpus", tools)
-                self.assertEqual(len(tools), 22)
                 return session
 
             first = start()
