@@ -23,7 +23,18 @@ GPUtw 官方 MCP 的 Windows 可攜啟動器。Rust 程式會在 MCP 用戶端�
 
 3. 重新開啟 Codex，請它透過 `list-gpus` 查詢公開 GPU 目錄。若使用其他支援 stdio 的 MCP 用戶端，請將命令設為 `gputw-mcp.exe` 的完整路徑，並加上 `--stdio` 參數。
 
-公開 GPU 目錄可免金鑰查詢。使用帳號專用工具前，請設定 Windows 使用者環境變數 `GPUTW_API_KEY`，再重新開啟 MCP 用戶端。
+公開 GPU 目錄可免金鑰查詢。使用帳號專用工具前，請在 MCP 用戶端設定檔中為這個伺服器指定 `GPUTW_API_KEY`，再重新開啟用戶端。這樣只有啟動器會拿到金鑰。
+
+```powershell
+codex mcp add gputw --env GPUTW_API_KEY=你的金鑰 -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+```
+
+啟動器也會讀取 Windows 使用者環境變數 `GPUTW_API_KEY`。這種設定方式會把金鑰以明文存放在登錄檔，並傳給你啟動的每個程式，請只在用戶端無法個別設定環境變數時使用。
+
+## 安全注意事項
+
+- 請將 `GPUtw-MCP` 資料夾放在只有你能寫入的位置。能修改這個資料夾的人就能替換啟動器或內附的 Node.js。
+- 啟動器會在啟動官方 MCP 前移除 `NODE_OPTIONS`、`NODE_PATH`、`NODE_COMPILE_CACHE` 和 `NODE_TLS_REJECT_UNAUTHORIZED`。使用自訂憑證的網路環境請改用 `NODE_EXTRA_CA_CERTS`。
 
 ## 通知區圖示
 

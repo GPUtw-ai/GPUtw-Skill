@@ -23,7 +23,18 @@ GPUtw 公式 MCP サーバーを Windows で使うためのポータブルラン
 
 3. Codex を再起動し、`list-gpus` で公開 GPU カタログを取得するよう依頼します。stdio に対応するほかの MCP クライアントでは、コマンドに `gputw-mcp.exe` の絶対パス、引数に `--stdio` を指定します。
 
-公開カタログは API キーなしで取得できます。アカウント情報の取得や管理に使うツールを利用する場合は、Windows のユーザー環境変数に `GPUTW_API_KEY` を設定してから MCP クライアントを開き直してください。
+公開カタログは API キーなしで取得できます。アカウント情報の取得や管理に使うツールを利用する場合は、MCP クライアントの設定でこのサーバーに `GPUTW_API_KEY` を指定してから、クライアントを開き直してください。この方法ではランチャーだけがキーを受け取ります。
+
+```powershell
+codex mcp add gputw --env GPUTW_API_KEY=あなたのキー -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+```
+
+ランチャーは Windows のユーザー環境変数 `GPUTW_API_KEY` も読み取ります。この方法ではキーが平文でレジストリに保存され、起動するすべてのプログラムに渡されます。クライアントでサーバーごとの環境変数を設定できない場合にだけ使ってください。
+
+## セキュリティ上の注意
+
+- `GPUtw-MCP` フォルダーは、自分だけが書き込める場所に置いてください。このフォルダーを変更できる人は、ランチャーや同梱の Node.js を差し替えられます。
+- ランチャーは公式 MCP を起動する前に `NODE_OPTIONS`、`NODE_PATH`、`NODE_COMPILE_CACHE`、`NODE_TLS_REJECT_UNAUTHORIZED` を取り除きます。独自の証明機関を使うネットワークでは `NODE_EXTRA_CA_CERTS` を使ってください。
 
 ## 通知領域
 

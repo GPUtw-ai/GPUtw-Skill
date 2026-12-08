@@ -13,6 +13,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+use windows_sys::Win32::Security::{
+    EqualSid, GetTokenInformation, TokenOwner, TokenUser, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
@@ -20,6 +25,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(25);
 const CLIENT_CLOSE_GRACE: Duration = Duration::from_secs(2);
+const UNSAFE_NODE_VARIABLES: [&str; 4] = [
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_COMPILE_CACHE",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+];
 
 struct Handle(usize);
 
@@ -58,6 +69,65 @@ fn event(name: Option<&[u16]>) -> io::Result<Handle> {
     Handle::new(unsafe { CreateEventW(null(), 1, 0, name.map_or(null(), <[u16]>::as_ptr)) })
 }
 
+struct Descriptor(PSECURITY_DESCRIPTOR);
+
+impl Drop for Descriptor {
+    fn drop(&mut self) {
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+/// Named objects are shared by every launcher in the logon session. Another account that
+/// creates them first could otherwise hold the shutdown event or the tray mutex.
+fn shared(object: Handle) -> io::Result<Handle> {
+    unsafe {
+        let mut owner: PSID = null_mut();
+        let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
+        let status = GetSecurityInfo(
+            object.raw(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        );
+        if status != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let _descriptor = Descriptor(descriptor);
+
+        let mut token = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let token = Handle::new(token)?;
+        // TOKEN_USER and TOKEN_OWNER both begin with the SID pointer. The default owner can
+        // be the Administrators group for an elevated process.
+        for class in [TokenUser, TokenOwner] {
+            let mut buffer = [0u64; 16];
+            let mut length = 0;
+            if GetTokenInformation(
+                token.raw(),
+                class,
+                buffer.as_mut_ptr().cast(),
+                size_of_val(&buffer) as u32,
+                &mut length,
+            ) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if EqualSid(owner, *buffer.as_ptr().cast::<PSID>()) != 0 {
+                return Ok(object);
+            }
+        }
+    }
+    Err(io::Error::other(
+        "GPUtw MCP shared state in this Windows session belongs to another account",
+    ))
+}
+
 struct Group {
     quit: Handle,
     owner: Handle,
@@ -79,16 +149,16 @@ impl Group {
         } else {
             format!(".{suffix}")
         };
-        let quit = event(Some(&tray::wide(&format!(
+        let quit = shared(event(Some(&tray::wide(&format!(
             "Local\\GPUtwMcp.Closing{suffix}"
-        ))))?;
-        let owner = Handle::new(unsafe {
+        ))))?)?;
+        let owner = shared(Handle::new(unsafe {
             CreateMutexW(
                 null(),
                 0,
                 tray::wide(&format!("Local\\GPUtwMcp.Tray{suffix}")).as_ptr(),
             )
-        })?;
+        })?)?;
         Ok(Self {
             quit,
             owner,
@@ -192,6 +262,11 @@ impl Worker {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .creation_flags(CREATE_NO_WINDOW);
+        // The worker holds the API key. These variables would let the caller's environment
+        // load other code into it or turn off TLS certificate checks.
+        for name in UNSAFE_NODE_VARIABLES {
+            command.env_remove(name);
+        }
         if env::var_os("GPUTW_API_KEY").is_none_or(|value| value.is_empty()) {
             if let Some(key) = user_key() {
                 command.env("GPUTW_API_KEY", key);

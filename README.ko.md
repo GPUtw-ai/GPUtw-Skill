@@ -23,7 +23,18 @@ GPUtw 공식 MCP 서버를 Windows에서 실행하는 포터블 런처입니다.
 
 3. Codex를 다시 시작한 뒤 `list-gpus`로 공개 GPU 카탈로그를 조회해 달라고 요청합니다. 다른 stdio MCP 클라이언트에서는 명령을 `gputw-mcp.exe`의 절대 경로로 지정하고, 인수에 `--stdio`를 넣습니다.
 
-공개 카탈로그는 API 키 없이 조회할 수 있습니다. 계정 관련 도구를 사용하려면 Windows 사용자 환경 변수에 `GPUTW_API_KEY`를 설정한 뒤 MCP 클라이언트를 다시 여세요.
+공개 카탈로그는 API 키 없이 조회할 수 있습니다. 계정 관련 도구를 사용하려면 MCP 클라이언트 설정에서 이 서버에 `GPUTW_API_KEY`를 지정한 뒤 클라이언트를 다시 여세요. 이렇게 하면 런처만 키를 받습니다.
+
+```powershell
+codex mcp add gputw --env GPUTW_API_KEY=내-키 -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+```
+
+런처는 Windows 사용자 환경 변수 `GPUTW_API_KEY`도 읽습니다. 이 방식은 키를 레지스트리에 평문으로 저장하고 실행하는 모든 프로그램에 전달하므로, 클라이언트에서 서버별 환경 변수를 설정할 수 없을 때만 사용하세요.
+
+## 보안 참고 사항
+
+- `GPUtw-MCP` 폴더는 본인만 쓸 수 있는 위치에 두세요. 이 폴더를 수정할 수 있는 사람은 런처나 포함된 Node.js를 바꿔치기할 수 있습니다.
+- 런처는 공식 MCP를 시작하기 전에 `NODE_OPTIONS`, `NODE_PATH`, `NODE_COMPILE_CACHE`, `NODE_TLS_REJECT_UNAUTHORIZED`를 제거합니다. 자체 인증 기관을 쓰는 네트워크에서는 `NODE_EXTRA_CA_CERTS`를 사용하세요.
 
 ## 알림 영역
 

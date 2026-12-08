@@ -23,7 +23,18 @@ A portable Windows launcher for the official GPUtw MCP server. The Rust launcher
 
 3. Restart Codex and ask it to query the public GPU catalog with `list-gpus`. For another stdio MCP client, use the absolute path to `gputw-mcp.exe` as the command and `--stdio` as its argument.
 
-Public catalog queries work without a key. For account tools, set `GPUTW_API_KEY` in your Windows user environment before reopening the MCP client.
+Public catalog queries work without a key. For account tools, set `GPUTW_API_KEY` for this server in your MCP client configuration, then reopen the client. Only the launcher receives the key this way.
+
+```powershell
+codex mcp add gputw --env GPUTW_API_KEY=your-key -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+```
+
+The launcher also reads `GPUTW_API_KEY` from your Windows user environment. That stores the key as plain text in the registry and passes it to every program you start, so use it only when your client cannot set per-server environment variables.
+
+## Security notes
+
+- Keep the `GPUtw-MCP` folder somewhere only you can write to. Anyone who can change the folder can replace the launcher or the bundled Node.js.
+- The launcher removes `NODE_OPTIONS`, `NODE_PATH`, `NODE_COMPILE_CACHE`, and `NODE_TLS_REJECT_UNAUTHORIZED` before it starts the official MCP. On networks with a custom certificate authority, use `NODE_EXTRA_CA_CERTS`.
 
 ## Notification area
 
