@@ -1,0 +1,30 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-rust:
+    name: Windows Rust checks
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.91.0-x86_64-pc-windows-msvc --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +1.91.0 fmt --manifest-path tray/Cargo.toml --all -- --check
+      - name: Run unit tests
+        run: cargo +1.91.0 test --locked --manifest-path tray/Cargo.toml
+      - name: Run Clippy
+        run: cargo +1.91.0 clippy --locked --manifest-path tray/Cargo.toml --all-targets -- -D warnings
