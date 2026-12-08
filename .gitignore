@@ -1,0 +1,7 @@
+/node_modules/
+/.npm-cache/
+/dist/
+/tray/target/
+__pycache__/
+.env
+.env.*
