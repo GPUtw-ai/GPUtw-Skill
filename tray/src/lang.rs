@@ -1,0 +1,109 @@
+//! Picks the interface language from the Windows display language.
+
+use std::sync::OnceLock;
+use windows_sys::Win32::Globalization::GetUserDefaultUILanguage;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    TraditionalChinese,
+    English,
+}
+
+/// Language for platform announcement text, which GPUtw publishes in three languages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentLang {
+    Chinese,
+    Japanese,
+    English,
+}
+
+/// zh-TW, zh-HK, zh-MO and the neutral zh-Hant.
+const TRADITIONAL_CHINESE: [u16; 4] = [0x0404, 0x0C04, 0x1404, 0x7C04];
+const PRIMARY_JAPANESE: u16 = 0x11;
+const PRIMARY_MASK: u16 = 0x3ff;
+
+pub fn ui_lang_for(langid: u16) -> Lang {
+    if TRADITIONAL_CHINESE.contains(&langid) {
+        Lang::TraditionalChinese
+    } else {
+        Lang::English
+    }
+}
+
+pub fn content_lang_for(langid: u16) -> ContentLang {
+    if TRADITIONAL_CHINESE.contains(&langid) {
+        ContentLang::Chinese
+    } else if langid & PRIMARY_MASK == PRIMARY_JAPANESE {
+        ContentLang::Japanese
+    } else {
+        ContentLang::English
+    }
+}
+
+fn langid() -> u16 {
+    static LANGID: OnceLock<u16> = OnceLock::new();
+    *LANGID.get_or_init(|| unsafe { GetUserDefaultUILanguage() })
+}
+
+pub fn ui_lang() -> Lang {
+    ui_lang_for(langid())
+}
+
+pub fn content_lang() -> ContentLang {
+    content_lang_for(langid())
+}
+
+impl ContentLang {
+    pub fn status_path(self) -> &'static str {
+        match self {
+            ContentLang::Chinese => "/zh-TW/status",
+            ContentLang::Japanese => "/ja/status",
+            ContentLang::English => "/en/status",
+        }
+    }
+
+    /// GPUtw's documentation for AI assistants, on the same site as the status page.
+    pub fn key_help_path(self) -> &'static str {
+        match self {
+            ContentLang::Chinese => "/zh-TW/docs/ai-assistant",
+            ContentLang::Japanese => "/ja/docs/ai-assistant",
+            ContentLang::English => "/en/docs/ai-assistant",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traditional_chinese_locales_use_chinese() {
+        for langid in [0x0404, 0x0C04, 0x1404, 0x7C04] {
+            assert_eq!(
+                ui_lang_for(langid),
+                Lang::TraditionalChinese,
+                "{langid:#06x}"
+            );
+            assert_eq!(
+                content_lang_for(langid),
+                ContentLang::Chinese,
+                "{langid:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_locales_use_english_interface() {
+        for langid in [0x0804, 0x1004, 0x0004, 0x0409, 0x0411, 0x0412] {
+            assert_eq!(ui_lang_for(langid), Lang::English, "{langid:#06x}");
+        }
+    }
+
+    #[test]
+    fn announcements_follow_japanese_and_fall_back_to_english() {
+        assert_eq!(content_lang_for(0x0411), ContentLang::Japanese);
+        assert_eq!(content_lang_for(0x0804), ContentLang::English);
+        assert_eq!(content_lang_for(0x0409), ContentLang::English);
+        assert_eq!(ContentLang::Japanese.status_path(), "/ja/status");
+    }
+}

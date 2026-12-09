@@ -5,9 +5,11 @@ from ctypes import wintypes as W
 from contextlib import ExitStack
 import json
 import os
+import shutil
 from pathlib import Path
 from queue import Empty, Queue
 import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -17,6 +19,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 EXE = Path(os.environ.get("GPUTW_MCP_TEST_EXE", ROOT / "dist/GPUtw-MCP/gputw-mcp.exe"))
 TIMEOUT = 12
+CLI = EXE.with_name("gputw-mcp-cli.exe")
 
 
 class NotifyIconIdentifier(C.Structure):
@@ -117,13 +120,48 @@ def wait_for(condition, description):
     raise AssertionError(f"Timed out waiting for {description}.")
 
 
+def isolated_env(instance):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GPUTW_")}
+    env["GPUTW_MCP_INSTANCE"] = instance
+    return env
+
+
+def run_cli(instance, *arguments, stdin=None):
+    # Without piped input, use NUL so the CLI never waits on the test runner's console.
+    options = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
+    return subprocess.run(
+        [str(CLI), "--json", *arguments],
+        env=isolated_env(instance),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        **options,
+    )
+
+
+def delete_registry_tree(path):
+    import winreg
+
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_ALL_ACCESS)
+    except FileNotFoundError:
+        return
+    with key:
+        while True:
+            try:
+                child = winreg.EnumKey(key, 0)
+            except OSError:
+                break
+            delete_registry_tree(f"{path}\\{child}")
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+
+
 class Session:
-    def __init__(self, instance):
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GPUTW_")}
-        env["GPUTW_MCP_INSTANCE"] = instance
+    def __init__(self, instance, *arguments):
         self.process = subprocess.Popen(
-            [str(EXE), "--stdio"],
-            env=env,
+            [str(EXE), "--stdio", *arguments],
+            env=isolated_env(instance),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -277,6 +315,169 @@ class PortableMcpTests(unittest.TestCase):
             wait_for(tray_window, "a new tray icon after opening MCP again")
             reopened.close()
             wait_for(lambda: not find_windows(class_name), "the reopened tray to close")
+
+
+@unittest.skipUnless(os.name == "nt", "This integration test requires Windows.")
+class KeyManagementTests(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(CLI.is_file(), f"CLI not found at {CLI}")
+        self.instance = f"test-{uuid4().hex}"
+        self.addCleanup(self.remove_instance_state)
+
+    def remove_instance_state(self):
+        listing = run_cli(self.instance, "key", "list")
+        if listing.returncode == 0:
+            for key in json.loads(listing.stdout)["keys"]:
+                run_cli(self.instance, "key", "remove", key["name"], "--yes")
+        shutil.rmtree(
+            Path(os.environ["LOCALAPPDATA"]) / "GPUtw-MCP" / self.instance, ignore_errors=True
+        )
+        delete_registry_tree(f"Software\\GPUtw-MCP\\Instances\\{self.instance}")
+
+    def add_key(self, name, *options):
+        secret = f"gputw_live_{uuid4().hex}"
+        added = run_cli(
+            self.instance, "key", "add", name, "--stdin", "--no-check", *options,
+            stdin=secret + "\n",
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        self.assertNotIn(secret, added.stdout + added.stderr)
+        return secret
+
+    def test_cli_adds_lists_and_removes_a_key(self):
+        secret = self.add_key("itest", "--default")
+        keys = json.loads(run_cli(self.instance, "key", "list").stdout)["keys"]
+        self.assertEqual(
+            [(key["name"], key["default"], key["tail"]) for key in keys],
+            [("itest", True, secret[-4:])],
+        )
+        self.assertEqual(run_cli(self.instance, "key", "remove", "itest").returncode, 2)
+        removed = run_cli(self.instance, "key", "remove", "itest", "--yes")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertEqual(json.loads(run_cli(self.instance, "key", "list").stdout)["keys"], [])
+
+    def test_key_arguments_are_refused_without_echo(self):
+        secret = f"gputw_live_{uuid4().hex}"
+        for command in (
+            [str(CLI), "key", "add", "x", secret],
+            [str(EXE), "--stdio", "--key", secret],
+        ):
+            result = subprocess.run(
+                command,
+                env=isolated_env(self.instance),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 2, command[0])
+            self.assertNotIn(secret[len("gputw_live_"):], result.stdout + result.stderr)
+
+    def test_missing_named_key_refuses_to_start(self):
+        result = subprocess.run(
+            [str(EXE), "--stdio", "--key", "missing"],
+            env=isolated_env(self.instance),
+            input="",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gputw-mcp-cli key add missing", result.stderr)
+
+    def test_connections_report_the_named_key(self):
+        self.add_key("itest")
+        session = Session(self.instance, "--key", "itest")
+        self.addCleanup(session.cleanup)
+        session.initialize()
+
+        def connections():
+            return json.loads(run_cli(self.instance, "connections").stdout)["connections"]
+
+        listed = wait_for(connections, "the connection to be registered")
+        self.assertEqual(
+            [(item["pid"], item["key"], item["source"]) for item in listed],
+            [(session.process.pid, "itest", "flag")],
+        )
+        session.close()
+        wait_for(lambda: not connections(), "the connection entry to disappear")
+
+
+@unittest.skipUnless(os.name == "nt", "This integration test requires Windows.")
+class SkillInstallTests(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(CLI.is_file(), f"CLI not found at {CLI}")
+        self.bundle = EXE.parent / "skill"
+        self.instance = f"test-{uuid4().hex}"
+        self.project = Path(tempfile.mkdtemp(prefix="gputw-skill-")).resolve()
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        self.addCleanup(
+            shutil.rmtree,
+            Path(os.environ["LOCALAPPDATA"]) / "GPUtw-MCP" / self.instance,
+            ignore_errors=True,
+        )
+
+    def skill(self, *arguments):
+        result = run_cli(self.instance, "skill", *arguments)
+        return result.returncode, json.loads(result.stdout), result.stderr
+
+    def test_install_update_pin_and_list(self):
+        pins = json.loads(EXE.with_name("upstream.json").read_text(encoding="utf-8-sig"))["skill"]
+        code, installed, stderr = self.skill("install", str(self.project))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(installed["version"], pins["version"])
+        claude = self.project / ".claude" / "skills" / "gputw"
+        agents = self.project / ".agents" / "skills" / "gputw"
+        for pin in pins["files"]:
+            relative = Path(*pin["path"].split("/"))
+            self.assertEqual((claude / relative).read_bytes(), (self.bundle / relative).read_bytes())
+            self.assertTrue((agents / relative).is_file(), pin["path"])
+        commands = [pin["path"].split("/")[-1] for pin in pins["files"]
+                    if pin["path"].startswith("commands/gputw-")]
+        self.assertTrue(commands)
+        for name in commands:
+            self.assertTrue((self.project / ".claude" / "commands" / name).is_file(), name)
+        self.assertFalse((claude / "mcp").exists())
+        marker = json.loads((agents / ".gputw-skill.json").read_text(encoding="utf-8"))
+        self.assertEqual(marker["skill"]["commit"], pins["commit"])
+        self.assertEqual(marker["agents"], ["codex", "gemini"])
+
+        skill_md = agents / "SKILL.md"
+        skill_md.write_text("local notes\n", encoding="utf-8")
+        _, status, _ = self.skill("status", str(self.project))
+        self.assertEqual(status["projects"][0]["state"], "local-changes")
+        _, diff, _ = self.skill("diff", str(self.project))
+        self.assertIn("-local notes", diff["files"][0]["diff"])
+        code, kept, stderr = self.skill("update", str(self.project))
+        self.assertEqual(code, 0, stderr)
+        self.assertIn(".agents/skills/gputw/SKILL.md", kept["projects"][0]["copies"][1]["kept"])
+        self.assertEqual(skill_md.read_text(encoding="utf-8"), "local notes\n")
+        code, _, stderr = self.skill(
+            "update", str(self.project), "--force", ".agents/skills/gputw/SKILL.md"
+        )
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(skill_md.read_bytes(), (self.bundle / "SKILL.md").read_bytes())
+
+        self.assertTrue(self.skill("pin", str(self.project))[1]["pinned"])
+        _, listed, _ = self.skill("list")
+        self.assertEqual(
+            [(Path(item["project"]), item["pinned"]) for item in listed["projects"]],
+            [(self.project, True)],
+        )
+        _, bulk, _ = self.skill("update", "--all")
+        self.assertEqual([Path(path) for path in bulk["skipped"]], [self.project])
+
+    def test_folders_without_a_marker_are_refused(self):
+        clone = self.project / ".agents" / "skills" / "gputw"
+        clone.mkdir(parents=True)
+        (clone / "SKILL.md").write_text("my clone", encoding="utf-8")
+        code, result, _ = self.skill("install", str(self.project), "--agent", "codex")
+        self.assertEqual(code, 1)
+        self.assertEqual(result["error"]["code"], "unmanaged")
+        self.assertEqual((clone / "SKILL.md").read_text(encoding="utf-8"), "my clone")
+        self.assertEqual(self.skill("list")[1]["projects"], [])
 
 
 if __name__ == "__main__":

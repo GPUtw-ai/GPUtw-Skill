@@ -23,18 +23,44 @@ GPUtw 公式 MCP サーバーを Windows で使うためのポータブルラン
 
 3. Codex を再起動し、`list-gpus` で公開 GPU カタログを取得するよう依頼します。stdio に対応するほかの MCP クライアントでは、コマンドに `gputw-mcp.exe` の絶対パス、引数に `--stdio` を指定します。
 
-公開カタログは API キーなしで取得できます。アカウント情報の取得や管理に使うツールを利用する場合は、MCP クライアントの設定でこのサーバーに `GPUTW_API_KEY` を指定してから、クライアントを開き直してください。この方法ではランチャーだけがキーを受け取ります。
+### API キー
+
+公開カタログは API キーなしで取得できます。アカウント向けのツールを使うには、GPUtw の API キーを名前付きキーとして保存します。`gputw-mcp.exe` をダブルクリックして **GPUtw MCP Manager** を開き、**Add key…** でキーを保存してから、**Connect to AI tool…** で登録コマンドをコピーしてください。コマンドに入るのはキーの名前だけで、キーそのものは入りません。PowerShell からは `gputw-mcp-cli.exe` を使います。
 
 ```powershell
-codex mcp add gputw --env GPUTW_API_KEY=あなたのキー -- (Join-Path $PWD 'gputw-mcp.exe') --stdio
+.\gputw-mcp-cli.exe key add school --default
+codex mcp add gputw '--' (Join-Path $PWD 'gputw-mcp.exe') --stdio --key school
 ```
 
-ランチャーは Windows のユーザー環境変数 `GPUTW_API_KEY` も読み取ります。この方法ではキーが平文でレジストリに保存され、起動するすべてのプログラムに渡されます。クライアントでサーバーごとの環境変数を設定できない場合にだけ使ってください。
+名前付きキーは、使用中の Windows アカウントの資格情報マネージャーに保存されます。接続ごとに、次のうち最初に見つかったものを使います。`--key` で指定したキー（見つからない場合は接続を開始しません）、MCP クライアントでこのサーバーに設定した `GPUTW_API_KEY`、既定のキー、ユーザー環境変数 `GPUTW_API_KEY` の順です。どれが使われるかは `.\gputw-mcp-cli.exe key resolve` で確認できます。AI ツールが資格情報マネージャーを読めないサンドボックスでランチャーを起動する場合は、クライアントでこのサーバーに `GPUTW_API_KEY` を設定してください。サンドボックスは別の Windows アカウントで動作することがあるため、その中で `gputw-mcp-cli.exe key add` を実行しないでください。キーがそのアカウントに保存されてしまいます。
+
+ユーザー環境変数 `GPUTW_API_KEY` はキーを平文でレジストリに保存し、起動するすべてのプログラムに渡します。管理ウィンドウから名前付きキーとして取り込めます。
+
+引数なしで `.\gputw-mcp-cli.exe` を実行するとすべてのコマンドが表示されます。`--json` を付けるとプログラムで読み取りやすい形式で出力します。
+
+### GPUtw Skill
+
+パッケージには、`upstream.json` で固定したリリースの GPUtw 公式 Skill が含まれており、AI アシスタントに GPUtw の使い方を教えます。GPUtw MCP Manager の **Skill** タブで **Install in folder…** を選ぶか、PowerShell から次のように実行してプロジェクトに導入します。
+
+```powershell
+.\gputw-mcp-cli.exe skill install C:\work\my-project
+.\gputw-mcp-cli.exe skill status
+.\gputw-mcp-cli.exe skill update --all
+```
+
+| AI ツール | プロジェクト内の場所 |
+| --- | --- |
+| Claude Code | `.claude\skills\gputw\`。`commands\gputw-*.md` は `.claude\commands\` にもコピーします |
+| Codex、Gemini CLI | `.agents\skills\gputw\`（両方で 1 つを共有） |
+
+`--agent claude,codex,gemini` で対象の AI ツールを選べます。既定では 3 つすべてです。各コピーには導入したファイルを記録する `.gputw-skill.json` があるため、コピーを Git にコミットすれば、チームメンバーも同じ方法で更新できます。更新では変更していないファイルだけを置き換えます。ローカルの変更は残し、削除したファイルは戻さず、自分で追加したファイルには触れません。`skill diff` でパッケージ内の版との差分を確認でき、`--force <ファイル>` または `--force-all` を付けた場合だけ上書きします。`skill pin` で固定したプロジェクトは `skill update --all` の対象外になります。`.gputw-skill.json` のないフォルダー（自分で clone した Skill など）は変更しません。新しい Skill を使うには、新しいパッケージに入れ替えてください。
 
 ## セキュリティ上の注意
 
 - `GPUtw-MCP` フォルダーは、自分だけが書き込める場所に置いてください。このフォルダーを変更できる人は、ランチャーや同梱の Node.js を差し替えられます。
 - ランチャーは公式 MCP を起動する前に `NODE_OPTIONS`、`NODE_PATH`、`NODE_COMPILE_CACHE`、`NODE_TLS_REJECT_UNAUTHORIZED` を取り除きます。独自の証明機関を使うネットワークでは `NODE_EXTRA_CA_CERTS` を使ってください。
+- `gputw-mcp.exe` と `gputw-mcp-cli.exe` は、実行時に読み込む DLL を System32 からのみ探します。API キーを含むコマンドライン引数は受け付けず、画面にはキーの末尾 4 文字だけを表示します。
+- Skill の導入では、選んだプロジェクト内の `.claude\skills\gputw\`、`.claude\commands\gputw-*.md`、`.agents\skills\gputw\` にだけ書き込みます。シンボリックリンクとジャンクションは拒否し、パッケージ内の各 Skill ファイルを `upstream.json` で固定した SHA-256 と照合します。
 
 ## 通知領域
 
@@ -42,9 +68,17 @@ codex mcp add gputw --env GPUTW_API_KEY=あなたのキー -- (Join-Path $PWD 'g
 | --- | --- |
 | 黄のアイコン | MCP サーバーを起動しています。 |
 | 緑のアイコン | 公式サーバーが MCP の初期化要求に応答しました。 |
-| **關閉 GPUtw MCP**（GPUtw MCP を停止） | このパッケージで起動したローカルの MCP セッションをすべて終了し、アイコンを消します。クラウド上の GPU インスタンスは稼働を続けます。 |
-| **檢查官方更新**（公式の更新を確認） | GitHub と npm の公式バージョンをすぐに確認します。 |
-| **官方發行紀錄**（公式リリースノート） | GPUtw の GitHub Releases ページを開きます。 |
+| **Key: …** | この接続で使っているキーを示し、GPUtw に拒否された場合や有効期限が近い場合は注記します。 |
+| **Manage…** | GPUtw MCP Manager を開きます。 |
+| **Platform status: …** | GPUtw プラットフォームが正常か、パフォーマンスが低下しているか、障害が発生しているかを示します。クリックすると状況ページを開きます。 |
+| **Platform announcements (N)** | 掲載中の GPUtw のお知らせを一覧表示します。いずれかをクリックすると状況ページを開きます。 |
+| **Stop GPUtw MCP** | このパッケージで起動したローカルの MCP セッションをすべて終了し、アイコンを消します。クラウド上の GPU インスタンスは稼働を続けます。 |
+| **Check upstream updates** | GitHub と npm の公式バージョンをすぐに確認します。 |
+| **Upstream release notes** | GPUtw の GitHub Releases ページを開きます。 |
+
+メニューと通知は、Windows の表示言語が繁体字中国語の場合は繁体字中国語、それ以外は英語で表示されます。名前付きキーが見つからない場合や GPUtw に拒否された場合は通知が表示されます。有効期限の 14 日前、3 日前、当日にもそれぞれ 1 回通知します。
+
+アイコンを持つプロセスは、アイコンを取得したときと、その後 10 分ごとに `api.gputw.ai` から GPUtw プラットフォームの稼働状況とお知らせを読み込みます。キーは送信せず、リダイレクトにも従いません。新しい重要なお知らせ、稼働状況の悪化、正常への復帰は通知で表示します（同時に複数ある場合は 1 つの通知にまとめます）。その他のお知らせはメニューにだけ表示されます。通知またはメニュー項目をクリックすると、Windows の表示言語に応じて繁体字中国語、日本語、英語のいずれかの状況ページが開きます。
 
 同じ Windows セッション内のクライアントは 1 つのアイコンを共有します。最後のクライアントが切断されるとアイコンが消えます。アイコンが表示されない場合は、タスクバーの通知領域で隠れているインジケーターを表示してください。
 
@@ -94,7 +128,9 @@ cargo test --locked --manifest-path tray/Cargo.toml
 python -m unittest discover -s tests -v
 ```
 
-ビルドすると `dist/GPUtw-MCP` と `dist/GPUtw-MCP-windows-x64.zip` が生成されます。デスクトップ統合テストには Python 3.10 以降と、エクスプローラーが起動している Windows セッションが必要です。MCP の初期化、通知領域へのアイコン登録、複数クライアントの一括終了、再接続を確認します。
+ビルドすると、`gputw-mcp.exe` と `gputw-mcp-cli.exe` を含む `dist/GPUtw-MCP` と、`dist/GPUtw-MCP-windows-x64.zip` が生成されます。デスクトップ統合テストには Python 3.10 以降と、サインイン済みでエクスプローラーが起動している Windows セッションが必要です。MCP の初期化、通知領域へのアイコン登録、複数クライアントの一括終了、再接続に加えて、独立したテストグループでの名前付きキーを確認します。
+
+パッケージには、`upstream.json` で固定した Skill ファイルを収めた `skill\` フォルダーも含まれます。統合テストでは、一時プロジェクトへの Skill の導入、変更、更新も確認します。
 
 ## コントリビュート
 

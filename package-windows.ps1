@@ -15,12 +15,23 @@ $dist = [IO.Path]::GetFullPath($OutputDirectory, $repo)
 $package = Join-Path $dist 'GPUtw-MCP'
 $manifest = Join-Path $repo 'tray/Cargo.toml'
 $launcher = Join-Path $repo 'tray/target/release/gputw-mcp.exe'
+$cli = Join-Path $repo 'tray/target/release/gputw-mcp-cli.exe'
 $upstreamPath = Join-Path $repo 'upstream.json'
 $upstream = Get-Content -Raw -LiteralPath $upstreamPath | ConvertFrom-Json -AsHashtable
 $nodeVersion = $upstream.node.version
 $mcpVersion = $upstream.mcpVersion
 foreach ($hash in $upstream.bundleSha256, $upstream.licenseSha256, $upstream.node.sha256, $upstream.node.licenseSha256) {
     if ($hash -notmatch '^[0-9a-f]{64}$') { throw 'upstream.json must include each required SHA-256 pin.' }
+}
+$skill = $upstream.skill
+if (-not $skill -or $skill.commit -cne $upstream.repoCommit -or $skill.version -cne $upstream.repoTag.Substring(1) -or
+    -not @($skill.files | Where-Object { $_.path -ceq 'SKILL.md' }).Count) {
+    throw 'upstream.json must pin the Skill files of the bundled GPUtw release. Run update-upstream.ps1.'
+}
+foreach ($file in $skill.files) {
+    if (-not (Test-SkillPath $file.path) -or $file.sha256 -notmatch '^[0-9a-f]{64}$') {
+        throw "Invalid Skill pin $($file.path) in upstream.json."
+    }
 }
 
 Push-Location $repo
@@ -40,6 +51,7 @@ try {
 
     $files = [ordered]@{
         'gputw-mcp.exe' = $launcher
+        'gputw-mcp-cli.exe' = $cli
         'README.md' = (Join-Path $repo 'README.md')
         'upstream.json' = $upstreamPath
         'runtime/node.exe' = $node
@@ -59,8 +71,11 @@ try {
                 Export-NpmEntry $archive $filename (Join-Path $cache $filenameInPackage)
         }
     }
+    foreach ($file in $skill.files) {
+        $files["skill/$($file.path)"] = Get-OfficialSkillFile $cache $skill.commit $file.path $file.sha256
+    }
     if ($VerifyUpstream) {
-        "Verified GPUtw MCP $mcpVersion ($($upstream.repoTag)), Node.js $nodeVersion, and $($upstream.bundledNotices.Count) bundled license inventories."
+        "Verified GPUtw MCP $mcpVersion ($($upstream.repoTag)), Node.js $nodeVersion, $($upstream.bundledNotices.Count) bundled license inventories, and $($skill.files.Count) Skill files."
         return
     }
 
@@ -68,13 +83,15 @@ try {
         & cargo build --locked --release --manifest-path $manifest
         if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }
     }
-    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw "Missing launcher at $launcher" }
-    if ($SkipBuild -and (Get-Item -LiteralPath $launcher).LastWriteTimeUtc -lt
-        (Get-Item -LiteralPath $upstreamPath).LastWriteTimeUtc) {
-        throw 'The launcher predates upstream.json. Rebuild before using -SkipBuild.'
+    foreach ($binary in $launcher, $cli) {
+        if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "Missing launcher at $binary" }
+        if ($SkipBuild -and (Get-Item -LiteralPath $binary).LastWriteTimeUtc -lt
+            (Get-Item -LiteralPath $upstreamPath).LastWriteTimeUtc) {
+            throw 'The launcher predates upstream.json. Rebuild before using -SkipBuild.'
+        }
     }
 
-    foreach ($relative in 'gputw-mcp.exe', 'runtime/node.exe') {
+    foreach ($relative in 'gputw-mcp.exe', 'gputw-mcp-cli.exe', 'runtime/node.exe') {
         $target = Join-Path $package $relative
         if ((Test-Path -LiteralPath $target -PathType Leaf) -and
             -not (Test-AssetHash $target (Get-FileHash -LiteralPath $files[$relative]).Hash)) {

@@ -43,6 +43,21 @@ function Read-OfficialRelease($Tag, $Version) {
     $stage = Join-Path $previewRoot "$Tag-$Version-$([guid]::NewGuid().ToString('N'))"
     $null = Get-OfficialAsset $stage "$source/LICENSE" 'GPUtw-LICENSE'
     $packageLock = Get-OfficialAsset $stage "$source/mcp/package-lock.json" 'GPUtw-source-package-lock.json'
+    $tree = Invoke-RestMethod -Uri "$github/git/trees/$($repoCommit)?recursive=1" -UserAgent 'GPUtw-MCP-Windows-Packager' -TimeoutSec 30
+    if ($tree.truncated) { throw "The GPUtw repository tree at $repoCommit is too large to list." }
+    $skillFiles = foreach ($item in $tree.tree) {
+        $top = $item.path.Split('/')[0]
+        if ($item.type -ceq 'tree' -or ($item.path -cnotin 'SKILL.md', 'LICENSE' -and
+            $top -cnotin 'guides', 'references', 'scripts', 'commands')) { continue }
+        if ($item.type -cne 'blob' -or $item.mode -cnotin '100644', '100755' -or -not (Test-SkillPath $item.path)) {
+            throw "Review Skill entry $($item.path) ($($item.type) $($item.mode)). Links, submodules and unusual names are not packaged."
+        }
+        $file = Get-OfficialSkillFile $stage $repoCommit $item.path $null
+        [ordered]@{ path = $item.path; sha256 = (Get-FileHash -LiteralPath $file).Hash }
+    }
+    foreach ($required in 'SKILL.md', 'LICENSE') {
+        if ($required -cnotin @($skillFiles | ForEach-Object { $_.path })) { throw "The GPUtw repository at $Tag has no $required." }
+    }
     $sourcePackage = Invoke-RestMethod -Uri "$source/mcp/package.json" -TimeoutSec 30
     if ($sourcePackage -is [string]) { $sourcePackage = $sourcePackage | ConvertFrom-Json }
     if ($sourcePackage.name -cne '@gputw/mcp-server' -or $sourcePackage.version -cne $Version) {
@@ -92,6 +107,11 @@ function Read-OfficialRelease($Tag, $Version) {
         licenseSha256 = (Get-FileHash -LiteralPath (Join-Path $stage 'GPUtw-LICENSE')).Hash
         bundledNotices = @($notices | Sort-Object { $_.name }, { $_.version } -Unique)
         node = $current.node
+        skill = [ordered]@{
+            version = $Tag.Substring(1)
+            commit = $repoCommit
+            files = @($skillFiles | Sort-Object { $_.path } -CaseSensitive)
+        }
     }
 
     return @{
@@ -119,6 +139,22 @@ foreach ($field in 'repoCommit', 'gitHead', 'npmIntegrity', 'bundleSha256', 'lic
     if ($reviewed[$field] -cne $release.candidate[$field]) {
         throw "The reviewed $field does not match the official GPUtw release."
     }
+}
+$reviewedSkill = $reviewed.skill
+$candidateSkill = $release.candidate.skill
+$reviewedFiles = @($reviewedSkill.files)
+$sameSkill = $null -ne $reviewedSkill -and $reviewedSkill.version -ceq $candidateSkill.version -and
+    $reviewedSkill.commit -ceq $candidateSkill.commit -and $reviewedFiles.Count -eq $candidateSkill.files.Count
+if ($sameSkill) {
+    for ($index = 0; $index -lt $reviewedFiles.Count; $index++) {
+        if ($reviewedFiles[$index].path -cne $candidateSkill.files[$index].path -or
+            $reviewedFiles[$index].sha256 -ne $candidateSkill.files[$index].sha256) {
+            $sameSkill = $false
+        }
+    }
+}
+if (-not $sameSkill) {
+    throw 'The reviewed skill pins do not match the official GPUtw release.'
 }
 $reviewedKeys = @{}
 foreach ($notice in $reviewed.bundledNotices) {

@@ -1,21 +1,15 @@
-use crate::tray::wide;
+use crate::http;
 use serde_json::{json, Value};
 use std::env;
-use std::ffi::c_void;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
-use std::mem::size_of;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
-use windows_sys::Win32::Networking::WinHttp::*;
 
 pub const RELEASE_URL: &str = "https://github.com/GPUtw-ai/GPUtw-Skill/releases";
 pub const TIMER_INTERVAL_MS: u32 = 60 * 60 * 1_000;
 const CACHE_INTERVAL: u64 = 24 * 60 * 60;
-const MAX_RESPONSE: usize = 1_048_576;
-const NETWORK_TIMEOUT_MS: i32 = 5_000;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Version(u32, u32, u32);
@@ -157,116 +151,12 @@ fn parse_json(bytes: &[u8]) -> io::Result<Value> {
     serde_json::from_slice(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-struct HttpHandle(*mut c_void);
-
-impl HttpHandle {
-    fn new(handle: *mut c_void) -> io::Result<Self> {
-        if handle.is_null() {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(Self(handle))
-        }
-    }
-}
-
-impl Drop for HttpHandle {
-    fn drop(&mut self) {
-        unsafe {
-            WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-fn winhttp(result: i32) -> io::Result<()> {
-    if result == 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
 fn get_json(host: &str, path: &str) -> io::Result<Value> {
-    unsafe {
-        let agent = wide(concat!("GPUtw-MCP-Windows/", env!("CARGO_PKG_VERSION")));
-        let session = HttpHandle::new(WinHttpOpen(
-            agent.as_ptr(),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            null(),
-            null(),
-            0,
-        ))?;
-        winhttp(WinHttpSetTimeouts(
-            session.0,
-            NETWORK_TIMEOUT_MS,
-            NETWORK_TIMEOUT_MS,
-            NETWORK_TIMEOUT_MS,
-            NETWORK_TIMEOUT_MS,
-        ))?;
-        let connection = HttpHandle::new(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
-        let request = HttpHandle::new(WinHttpOpenRequest(
-            connection.0,
-            wide("GET").as_ptr(),
-            wide(path).as_ptr(),
-            null(),
-            null(),
-            null(),
-            WINHTTP_FLAG_SECURE,
-        ))?;
-        let disabled =
-            WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_REDIRECTS;
-        winhttp(WinHttpSetOption(
-            request.0,
-            WINHTTP_OPTION_DISABLE_FEATURE,
-            (&raw const disabled).cast(),
-            size_of::<u32>() as u32,
-        ))?;
-        let headers = wide("Accept: application/json\r\n");
-        winhttp(WinHttpSendRequest(
-            request.0,
-            headers.as_ptr(),
-            (headers.len() - 1) as u32,
-            null(),
-            0,
-            0,
-            0,
-        ))?;
-        winhttp(WinHttpReceiveResponse(request.0, null_mut()))?;
-        let mut status: u32 = 0;
-        let mut size = size_of::<u32>() as u32;
-        winhttp(WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            null(),
-            (&raw mut status).cast(),
-            &mut size,
-            null_mut(),
-        ))?;
-        if status != 200 {
-            return Err(io::Error::other(format!("HTTP {status}")));
-        }
-
-        let mut body = Vec::new();
-        let mut chunk = [0; 8192];
-        loop {
-            let mut size = 0;
-            winhttp(WinHttpReadData(
-                request.0,
-                chunk.as_mut_ptr().cast(),
-                chunk.len() as u32,
-                &mut size,
-            ))?;
-            if size == 0 {
-                return parse_json(&body);
-            }
-            if body.len() + size as usize > MAX_RESPONSE {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Response too large",
-                ));
-            }
-            body.extend_from_slice(&chunk[..size as usize]);
-        }
+    let response = http::get(host, path, None)?;
+    if response.status != 200 {
+        return Err(io::Error::other(format!("HTTP {}", response.status)));
     }
+    parse_json(&response.body)
 }
 
 #[derive(Default)]

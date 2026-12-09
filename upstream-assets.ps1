@@ -84,3 +84,24 @@ function Get-OfficialMcpSourceBase($Commit) {
     if ($Commit -cnotmatch '^[0-9a-f]{40}$') { throw "Invalid upstream commit $Commit." }
     return "https://raw.githubusercontent.com/GPUtw-ai/GPUtw-Skill/$Commit"
 }
+
+function Test-SkillPath($Path) {
+    if ($Path -cin 'SKILL.md', 'LICENSE') { return $true }
+    $parts = $Path -split '/'
+    if ($parts.Count -lt 2 -or $parts[0] -cnotin 'guides', 'references', 'scripts', 'commands') { return $false }
+    foreach ($part in $parts[1..($parts.Count - 1)]) {
+        if ($part -cnotmatch '^[A-Za-z0-9_-][A-Za-z0-9._-]*$' -or $part.EndsWith('.') -or
+            $part.Split('.')[0] -imatch '^(?:con|prn|aux|nul|com\d|lpt\d)$') {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Get-OfficialSkillFile($Cache, $Commit, $Path, $Hash) {
+    if (-not (Test-SkillPath $Path)) { throw "Invalid Skill path $Path." }
+    $segments = $Path.Split('/')
+    $directory = Join-Path $Cache "skill-$Commit"
+    if ($segments.Count -gt 1) { $directory = Join-Path $directory ($segments[0..($segments.Count - 2)] -join '/') }
+    Get-OfficialAsset $directory "$(Get-OfficialMcpSourceBase $Commit)/$Path" $segments[-1] $Hash
+}
