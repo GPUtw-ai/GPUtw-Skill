@@ -53,7 +53,7 @@ codex mcp add gputw '--' (Join-Path $PWD 'gputw-mcp.exe') --stdio --key school
 | Claude Code | `.claude\skills\gputw\`。`commands\gputw-*.md` は `.claude\commands\` にもコピーします |
 | Codex、Gemini CLI | `.agents\skills\gputw\`（両方で 1 つを共有） |
 
-`--agent claude,codex,gemini` で対象の AI ツールを選べます。既定では 3 つすべてです。各コピーには導入したファイルを記録する `.gputw-skill.json` があるため、コピーを Git にコミットすれば、チームメンバーも同じ方法で更新できます。更新では変更していないファイルだけを置き換えます。ローカルの変更は残し、削除したファイルは戻さず、自分で追加したファイルには触れません。`skill diff` でパッケージ内の版との差分を確認でき、`--force <ファイル>` または `--force-all` を付けた場合だけ上書きします。`skill pin` で固定したプロジェクトは `skill update --all` の対象外になります。`.gputw-skill.json` のないフォルダー（自分で clone した Skill など）は変更しません。新しい Skill を使うには、新しいパッケージに入れ替えてください。
+`--agent claude,codex,gemini` で対象の AI ツールを選べます。既定では 3 つすべてです。各コピーには導入したファイルを記録する `.gputw-skill.json` があるため、コピーを Git にコミットすれば、チームメンバーも同じ方法で更新できます。更新では変更していないファイルだけを置き換えます。ローカルの変更は残し、削除したファイルは戻さず、自分で追加したファイルには触れません。`skill diff` でパッケージ内の版との差分を確認でき、`--force <ファイル>` または `--force-all` を付けた場合だけ上書きします。`skill pin` で固定したプロジェクトは `skill update --all` の対象外になります。`.gputw-skill.json` のないフォルダー（自分で clone した Skill など）は変更しません。新しい Skill を使うには、新しいパッケージに入れ替えてください。古いパッケージが、新しいパッケージで導入したコピーをダウングレードすることはありません。そのプロジェクトは*Newer than package*（パッケージより新しい）と表示され、`--force-all` を付けても更新の対象外です。意図して戻す場合は、そのプロジェクトに `skill update <プロジェクトフォルダー> --downgrade` を実行します。
 
 ## セキュリティ上の注意
 

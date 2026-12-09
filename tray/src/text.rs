@@ -44,7 +44,7 @@ texts! {
     use_cli: "金鑰與 Skill 指令請改用同一個資料夾裡的 gputw-mcp-cli.exe，例如：\ngputw-mcp-cli key list", "Run key and skill commands with gputw-mcp-cli.exe from the same folder, for example:\ngputw-mcp-cli key list";
     cli_no_stdio: "gputw-mcp-cli.exe 不提供 MCP 連線。請在 MCP 用戶端把命令設為 gputw-mcp.exe，參數為 --stdio。", "gputw-mcp-cli.exe does not serve MCP. Set the MCP client command to gputw-mcp.exe with the --stdio argument.";
     gui_usage: "用法：gputw-mcp.exe --stdio [--key <名稱>] | --keys | --version | --check-updates", "Usage: gputw-mcp.exe --stdio [--key <name>] | --keys | --version | --check-updates";
-    cli_usage: "用法：gputw-mcp-cli [--json] <指令>\n\n  key list [--check]\n  key add <名稱> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rotate <名稱> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rename <舊名稱> <新名稱>\n  key remove <名稱> [--yes]\n  key default [<名稱>|--clear]\n  key check [<名稱>|--all]\n  key expires <名稱> <yyyy-mm-dd>|never\n  key command [<名稱>] [--client codex|json]\n  key resolve [--key <名稱>]\n  key import-env [--name <名稱>] [--remove-env] [--no-check]\n  skill install <專案資料夾> [--agent claude,codex,gemini]\n  skill update <專案資料夾>|--all [--force <檔案>]… [--force-all]\n  skill status [<專案資料夾>]\n  skill diff <專案資料夾> [<檔案>]\n  skill pin <專案資料夾>\n  skill unpin <專案資料夾>\n  skill list\n  connections\n  --version", "Usage: gputw-mcp-cli [--json] <command>\n\n  key list [--check]\n  key add <name> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rotate <name> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rename <old-name> <new-name>\n  key remove <name> [--yes]\n  key default [<name>|--clear]\n  key check [<name>|--all]\n  key expires <name> <yyyy-mm-dd>|never\n  key command [<name>] [--client codex|json]\n  key resolve [--key <name>]\n  key import-env [--name <name>] [--remove-env] [--no-check]\n  skill install <project-folder> [--agent claude,codex,gemini]\n  skill update <project-folder>|--all [--force <file>]… [--force-all]\n  skill status [<project-folder>]\n  skill diff <project-folder> [<file>]\n  skill pin <project-folder>\n  skill unpin <project-folder>\n  skill list\n  connections\n  --version";
+    cli_usage: "用法：gputw-mcp-cli [--json] <指令>\n\n  key list [--check]\n  key add <名稱> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rotate <名稱> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rename <舊名稱> <新名稱>\n  key remove <名稱> [--yes]\n  key default [<名稱>|--clear]\n  key check [<名稱>|--all]\n  key expires <名稱> <yyyy-mm-dd>|never\n  key command [<名稱>] [--client codex|json]\n  key resolve [--key <名稱>]\n  key import-env [--name <名稱>] [--remove-env] [--no-check]\n  skill install <專案資料夾> [--agent claude,codex,gemini]\n  skill update <專案資料夾> [--force <檔案>]… [--force-all] [--downgrade]\n  skill update --all [--force-all]\n  skill status [<專案資料夾>]\n  skill diff <專案資料夾> [<檔案>]\n  skill pin <專案資料夾>\n  skill unpin <專案資料夾>\n  skill list\n  connections\n  --version", "Usage: gputw-mcp-cli [--json] <command>\n\n  key list [--check]\n  key add <name> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rotate <name> [--expires <yyyy-mm-dd>|never] [--default] [--stdin] [--no-check]\n  key rename <old-name> <new-name>\n  key remove <name> [--yes]\n  key default [<name>|--clear]\n  key check [<name>|--all]\n  key expires <name> <yyyy-mm-dd>|never\n  key command [<name>] [--client codex|json]\n  key resolve [--key <name>]\n  key import-env [--name <name>] [--remove-env] [--no-check]\n  skill install <project-folder> [--agent claude,codex,gemini]\n  skill update <project-folder> [--force <file>]… [--force-all] [--downgrade]\n  skill update --all [--force-all]\n  skill status [<project-folder>]\n  skill diff <project-folder> [<file>]\n  skill pin <project-folder>\n  skill unpin <project-folder>\n  skill list\n  connections\n  --version";
     status_unchecked: "未檢查", "Not checked";
     status_valid: "有效", "Valid";
     status_forbidden: "權限不足", "Missing permission";
@@ -215,13 +215,14 @@ texts! {
     skill_not_installed: "{path} 沒有由 GPUtw MCP 安裝的 Skill 副本。", "{path} has no Skill copy installed by GPUtw MCP.";
     skill_unmanaged: "{path} 已經存在，但裡面沒有 .gputw-skill.json，不是 GPUtw MCP 安裝的 Skill 副本，所以不會覆蓋。請先移走這個資料夾，或改裝到其他專案。", "{path} already exists without a .gputw-skill.json file, so it is not a Skill copy installed by GPUtw MCP and will not be overwritten. Move the folder away first, or install into another project.";
     skill_marker_invalid: "無法讀取 {path}，或它來自較新版本的 GPUtw MCP，所以這個 Skill 副本維持不變。", "Could not read {path}, or it comes from a newer GPUtw MCP, so this Skill copy was left unchanged.";
-    skill_newer_copy: "{path} 的 Skill 副本來自較新的 GPUtw MCP 套件，這個套件的 Skill 比較舊，所以沒有更新。請改用較新的套件；若確定要換回這個版本，加上 --force-all。", "The Skill copy in {path} comes from a newer GPUtw MCP package and this package has an older Skill, so it was not updated. Use the newer package, or add --force-all to go back to this version.";
+    skill_newer_copy: "{path} 的 Skill 副本來自較新的 GPUtw MCP 套件，這個套件的 Skill 比較舊，所以沒有變更。請改用較新的套件；若確定要換回這個版本，執行 gputw-mcp-cli skill update \"{path}\" --downgrade。", "The Skill copy in {path} comes from a newer GPUtw MCP package and this package has an older Skill, so it was left unchanged. Use the newer package, or run gputw-mcp-cli skill update \"{path}\" --downgrade to go back to this version.";
     skill_bundle_damaged: "套件內的 Skill 檔案遺失或已被修改：{path}。請重新解壓縮完整的 GPUtw-MCP 套件。", "A packaged Skill file is missing or modified: {path}. Extract the complete GPUtw-MCP package again.";
     skill_unknown_file: "{path} 不是這個專案中由 GPUtw MCP 管理的 Skill 檔案。請使用 skill status 列出的路徑。", "{path} is not a Skill file that GPUtw MCP manages in this project. Use a path listed by skill status.";
     skill_state_latest: "最新", "Up to date";
     skill_state_update: "可更新", "Update available";
     skill_state_changes: "有本地修改", "Local changes";
     skill_state_pinned: "已釘選", "Pinned";
+    skill_state_newer: "比套件新", "Newer than package";
     skill_version_changes: "{version}（{count} 個檔案保留本地修改）", "{version} ({count} files keep local changes)";
     skill_bundle_unavailable: "無法讀取套件內的 Skill：{error}。請確認 skill 資料夾和 gputw-mcp.exe 在同一個資料夾。", "Could not read the packaged Skill: {error}. Make sure the skill folder is next to gputw-mcp.exe.";
     cli_skill_installed: "已把 Skill {version} 安裝到 {dir}（{agents}）。", "Installed Skill {version} in {dir} ({agents}).";
@@ -230,6 +231,7 @@ texts! {
     cli_skill_kept: "以下檔案有本地修改，已保留（加上 --force <檔案> 或 --force-all 才會覆蓋）：", "These files have local changes and were kept (add --force <file> or --force-all to overwrite them):";
     cli_skill_deleted: "以下檔案已在本機刪除，沒有放回（加上 --force <檔案> 可以放回）：", "These files were deleted locally and were not restored (add --force <file> to restore them):";
     cli_skill_skipped: "略過已釘選的專案：{path}", "Skipped pinned project: {path}";
+    cli_skill_skipped_newer: "略過 {path}：它的 Skill 比這個套件新。請改用較新的 GPUtw MCP 套件。", "Skipped {path}: its Skill is newer than this package. Use a newer GPUtw MCP package.";
     cli_skill_failed: "無法更新 {path}：{error}", "Could not update {path}: {error}";
     cli_skill_updated_all: "已更新 {count} 個專案。", "Updated {count} projects.";
     cli_skill_no_projects: "還沒有安裝 Skill 的專案。執行 gputw-mcp-cli skill install <專案資料夾> 安裝。", "No project has the Skill yet. Run gputw-mcp-cli skill install <project-folder> to install it.";
@@ -246,6 +248,7 @@ texts! {
     cli_update_target: "請指定專案資料夾，或使用 --all。", "Specify a project folder or --all.";
     cli_force_conflict: "--force 與 --force-all 不能同時使用。", "Use either --force or --force-all, not both.";
     cli_force_with_all: "--all 只能搭配 --force-all。", "--all can only be combined with --force-all.";
+    cli_downgrade_with_all: "--downgrade 只能用在單一專案，不能搭配 --all。", "--downgrade works on one project at a time, not with --all.";
     tab_skill: "Skill", "Skill";
     skill_intro: "把 GPUtw 官方 Skill 安裝到專案資料夾，讓 Claude Code、Codex 與 Gemini CLI 學會使用 GPUtw。更新時會保留你修改過的檔案。", "Install the official GPUtw Skill in a project folder so that Claude Code, Codex and Gemini CLI learn how to use GPUtw. Updates keep the files you have changed.";
     skill_column_project: "專案資料夾", "Project folder";
@@ -268,6 +271,7 @@ texts! {
     skill_kept_notice: "以下檔案有本地修改，已保留：\n{files}", "These files have local changes and were kept:\n{files}";
     skill_updated_all_notice: "已更新 {count} 個專案，略過 {skipped} 個已釘選的專案。", "Updated {count} projects and skipped {skipped} pinned projects.";
     skill_failed_notice: "無法更新 {path}：{error}", "Could not update {path}: {error}";
+    skill_skipped_newer_notice: "略過 {path}：它的 Skill 比這個套件新。請改用較新的 GPUtw MCP 套件。", "Skipped {path}: its Skill is newer than this package. Use a newer GPUtw MCP package.";
 }
 
 pub fn for_lang(lang: Lang) -> &'static Text {

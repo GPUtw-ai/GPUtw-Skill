@@ -180,7 +180,8 @@ fn take_force(args: &[String]) -> Result<(BTreeSet<String>, Vec<String>), Failur
 fn update(args: &[String], cx: &mut Context) -> Result<Report, Failure> {
     let text = t();
     let (forced, rest) = take_force(args)?;
-    let parsed = parse(&rest, &[], &["--all", "--force-all"])?;
+    let parsed = parse(&rest, &[], &["--all", "--force-all", "--downgrade"])?;
+    let downgrade = parsed.switch("--downgrade");
     let force = match (parsed.switch("--force-all"), forced.is_empty()) {
         (true, false) => return Err(Failure::usage(text.cli_force_conflict)),
         (true, true) => Force::All,
@@ -197,12 +198,17 @@ fn update(args: &[String], cx: &mut Context) -> Result<Report, Failure> {
             [] => return Err(Failure::usage(text.cli_update_target)),
             _ => one_project(&parsed)?,
         };
-        let report = service.update(&project, &force).map_err(failure)?;
+        let report = if downgrade {
+            service.downgrade(&project, &force)
+        } else {
+            service.update(&project, &force)
+        }
+        .map_err(failure)?;
         let message = fill(
             text.cli_skill_updated,
             &[("path", &shown(&report.path)), ("version", &report.version)],
         );
-        let json = json!({ "projects": [project_json(&report)], "skipped": [] });
+        let json = json!({ "projects": [project_json(&report)], "skipped": [], "newer": [] });
         return Ok(with_kept(Report::new(json, message), &report));
     }
     if let Some(extra) = parsed.positional.first() {
@@ -210,6 +216,9 @@ fn update(args: &[String], cx: &mut Context) -> Result<Report, Failure> {
     }
     if matches!(force, Force::Files(_)) {
         return Err(Failure::usage(text.cli_force_with_all));
+    }
+    if downgrade {
+        return Err(Failure::usage(text.cli_downgrade_with_all));
     }
     let outcome = service.update_all(&force);
     let mut projects: Vec<Value> = outcome.updated.iter().map(project_json).collect();
@@ -219,6 +228,12 @@ fn update(args: &[String], cx: &mut Context) -> Result<Report, Failure> {
     )];
     for path in &outcome.skipped {
         lines.push(fill(text.cli_skill_skipped, &[("path", &shown(path))]));
+    }
+    for path in &outcome.newer {
+        lines.push(fill(
+            text.cli_skill_skipped_newer,
+            &[("path", &shown(path))],
+        ));
     }
     let mut result = Report::new(Value::Null, String::new());
     for (path, error) in &outcome.failed {
@@ -237,7 +252,8 @@ fn update(args: &[String], cx: &mut Context) -> Result<Report, Failure> {
         result = with_kept(result, report);
     }
     let skipped: Vec<String> = outcome.skipped.iter().map(|path| shown(path)).collect();
-    result.json = json!({ "projects": projects, "skipped": skipped });
+    let newer: Vec<String> = outcome.newer.iter().map(|path| shown(path)).collect();
+    result.json = json!({ "projects": projects, "skipped": skipped, "newer": newer });
     result.text = lines.join("\n");
     Ok(result)
 }
@@ -533,6 +549,43 @@ mod tests {
             harness.run(&["skill", "unpin", &path(&project)]).json["pinned"],
             false
         );
+    }
+
+    #[test]
+    fn only_downgrade_takes_a_project_back_to_an_older_skill() {
+        let old = TestBundle::create("1.3.0", &V1);
+        let new = TestBundle::create("1.4.0", &V1);
+        let mut harness = harness(&new);
+        let project = TestProject::create();
+        harness.run(&["skill", "install", &path(&project), "--agent", "codex"]);
+        harness.skill = Some(old.bundle.clone());
+
+        let status = harness.run(&["skill", "status", &path(&project)]);
+        assert_eq!(status.json["projects"][0]["state"], "newer-than-package");
+        let forced = harness.run(&["skill", "update", &path(&project), "--force-all"]);
+        assert_eq!(forced.exit, Exit::Error);
+        assert_eq!(forced.json["error"]["code"], "newer");
+        assert!(forced.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--downgrade"));
+        let all = harness.run(&["skill", "update", "--all", "--force-all"]);
+        assert_eq!(all.exit, Exit::Success, "{}", all.stderr);
+        assert_eq!(all.json["projects"].as_array().unwrap().len(), 0);
+        assert_eq!(all.json["newer"][0], status.json["projects"][0]["project"]);
+        assert_eq!(all.json["skipped"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            harness
+                .run(&["skill", "update", "--all", "--downgrade"])
+                .exit,
+            Exit::Usage
+        );
+
+        let back = harness.run(&["skill", "update", &path(&project), "--downgrade"]);
+        assert_eq!(back.exit, Exit::Success, "{}", back.stderr);
+        assert_eq!(back.json["projects"][0]["version"], "1.3.0");
+        let status = harness.run(&["skill", "status", &path(&project)]);
+        assert_eq!(status.json["projects"][0]["state"], "latest");
     }
 
     #[test]

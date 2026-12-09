@@ -53,7 +53,7 @@ codex mcp add gputw '--' (Join-Path $PWD 'gputw-mcp.exe') --stdio --key school
 | Claude Code | `.claude\skills\gputw\`；`commands\gputw-*.md` 另外複製到 `.claude\commands\` |
 | Codex、Gemini CLI | `.agents\skills\gputw\`（兩者共用一份） |
 
-用 `--agent claude,codex,gemini` 選擇 AI 工具，預設三者全選。每個 Skill 副本都有 `.gputw-skill.json` 記錄安裝了哪些檔案，所以可以把副本提交到 git，隊友也能用同樣方式更新。更新時只取代你沒改過的檔案：保留本地修改、不放回你刪掉的檔案，也不碰你自己新增的檔案。`skill diff` 列出本地修改與套件內版本的差異，加上 `--force <檔案>` 或 `--force-all` 才會覆蓋。用 `skill pin` 釘選的專案在 `skill update --all` 時略過。沒有 `.gputw-skill.json` 的資料夾（例如你自己 clone 的 Skill）一律不會更動。要取得新版 Skill，請換用新版套件。
+用 `--agent claude,codex,gemini` 選擇 AI 工具，預設三者全選。每個 Skill 副本都有 `.gputw-skill.json` 記錄安裝了哪些檔案，所以可以把副本提交到 git，隊友也能用同樣方式更新。更新時只取代你沒改過的檔案：保留本地修改、不放回你刪掉的檔案，也不碰你自己新增的檔案。`skill diff` 列出本地修改與套件內版本的差異，加上 `--force <檔案>` 或 `--force-all` 才會覆蓋。用 `skill pin` 釘選的專案在 `skill update --all` 時略過。沒有 `.gputw-skill.json` 的資料夾（例如你自己 clone 的 Skill）一律不會更動。要取得新版 Skill，請換用新版套件。較舊的套件不會把較新套件裝的副本降版：這種專案顯示為「比套件新」，更新時一律略過，加上 `--force-all` 也一樣。確定要換回舊版時，對那個專案執行 `skill update <專案資料夾> --downgrade`。
 
 ## 安全注意事項
 

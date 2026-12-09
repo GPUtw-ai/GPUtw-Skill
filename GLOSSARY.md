@@ -59,3 +59,7 @@ _Avoid_: 衝突
 **釘選** (Pinned):
 A **Skill 副本** that bulk updates skip; only an update aimed at its project changes it.
 _Avoid_: 鎖定, 凍結
+
+**比套件新** (Newer than package):
+A **Skill 副本** that a newer package placed, so the running package's **Skill** is older. Updates leave it alone; only an explicit downgrade of that one project takes it back.
+_Avoid_: 最新, 衝突
