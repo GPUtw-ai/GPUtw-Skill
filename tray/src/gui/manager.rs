@@ -226,31 +226,54 @@ fn banner_color(wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
 struct Shell {
     pending: RefCell<Option<Services>>,
     state: RefCell<Option<Manager>>,
-    /// A daily check finished while a dialog held the state; reload when it is free again.
+    /// A daily check finished while a dialog held the state; reload on the next refresh.
     missed_check: Cell<bool>,
+}
+
+/// What `route` needs to know about a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Routed {
+    /// A daily check finished.
+    Check,
+    /// The periodic refresh of the connections.
+    Refresh,
+    Other,
+}
+
+impl Routed {
+    fn of(message: u32, wparam: WPARAM) -> Self {
+        match message {
+            CHECKED => Self::Check,
+            WM_TIMER if wparam == REFRESH_TIMER => Self::Refresh,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Runs `handle` on the manager unless a handler that shows a dialog still holds it; then
 /// the message falls through to the default procedure. A finished daily check that arrives
-/// meanwhile is remembered, and `catch_up` runs after the next message that gets through.
+/// meanwhile is remembered, and `catch_up` runs on the next periodic refresh, so painting or
+/// activation right after a dialog closes does not reload the lists.
 fn route<T, R>(
     state: &RefCell<Option<T>>,
     missed_check: &Cell<bool>,
-    is_check: bool,
+    routed: Routed,
     handle: impl FnOnce(&mut T) -> Option<R>,
     catch_up: impl FnOnce(&mut T),
 ) -> Option<R> {
     let Ok(mut state) = state.try_borrow_mut() else {
-        if is_check {
+        if routed == Routed::Check {
             missed_check.set(true);
         }
         return None;
     };
     let manager = state.as_mut()?;
     let result = handle(manager);
-    // A daily check that gets through reloads by itself.
-    if missed_check.take() && !is_check {
-        catch_up(manager);
+    match routed {
+        // A daily check that gets through reloads by itself.
+        Routed::Check => missed_check.set(false),
+        Routed::Refresh if missed_check.take() => catch_up(manager),
+        _ => {}
     }
     result
 }
@@ -929,7 +952,7 @@ unsafe extern "system" fn manager_proc(
             let handled = route(
                 &shell.state,
                 &shell.missed_check,
-                message == CHECKED,
+                Routed::of(message, wparam),
                 |manager| manager.handle(message, wparam, lparam),
                 |manager| manager.reload(None),
             );
@@ -943,34 +966,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_daily_check_that_arrives_during_a_dialog_is_applied_afterwards() {
+    fn a_daily_check_that_arrives_during_a_dialog_is_applied_on_the_next_refresh() {
         let state = RefCell::new(Some(Vec::new()));
         let missed = Cell::new(false);
         {
             let _dialog = state.borrow_mut();
-            let timer = route(&state, &missed, false, |_: &mut Vec<&str>| Some(1), |_| {});
+            let timer = route(
+                &state,
+                &missed,
+                Routed::Refresh,
+                |_: &mut Vec<&str>| Some(1),
+                |_| {},
+            );
             assert_eq!(timer, None);
             assert!(!missed.get());
-            let checked = route(&state, &missed, true, |_: &mut Vec<&str>| Some(2), |_| {});
+            let checked = route(
+                &state,
+                &missed,
+                Routed::Check,
+                |_: &mut Vec<&str>| Some(2),
+                |_| {},
+            );
             assert_eq!(checked, None);
             assert!(missed.get());
         }
-        let next = route(
+        // Painting or activation right after the dialog closes does not reload.
+        let paint = route(
             &state,
             &missed,
-            false,
+            Routed::Other,
             |log| {
-                log.push("timer");
+                log.push("paint");
                 Some(3)
             },
             |log| log.push("reload"),
         );
-        assert_eq!(next, Some(3));
+        assert_eq!(paint, Some(3));
+        assert!(missed.get());
+        let next = route(
+            &state,
+            &missed,
+            Routed::Refresh,
+            |log| {
+                log.push("timer");
+                Some(4)
+            },
+            |log| log.push("reload"),
+        );
+        assert_eq!(next, Some(4));
         assert!(!missed.get());
-        assert_eq!(*state.borrow(), Some(vec!["timer", "reload"]));
+        assert_eq!(*state.borrow(), Some(vec!["paint", "timer", "reload"]));
         // Nothing is left to catch up on.
-        route(&state, &missed, false, |_| Some(4), |log| log.push("again"));
-        assert_eq!(*state.borrow(), Some(vec!["timer", "reload"]));
+        route(
+            &state,
+            &missed,
+            Routed::Refresh,
+            |_| Some(5),
+            |log| log.push("again"),
+        );
+        assert_eq!(*state.borrow(), Some(vec!["paint", "timer", "reload"]));
     }
 
     #[test]
@@ -980,7 +1034,7 @@ mod tests {
         route(
             &state,
             &missed,
-            true,
+            Routed::Check,
             |log| {
                 log.push("checked");
                 Some(0)
@@ -988,7 +1042,22 @@ mod tests {
             |log| log.push("reload"),
         );
         assert!(!missed.get());
+        route(
+            &state,
+            &missed,
+            Routed::Refresh,
+            |_| Some(1),
+            |log| log.push("reload"),
+        );
         assert_eq!(*state.borrow(), Some(vec!["checked"]));
+    }
+
+    #[test]
+    fn messages_are_sorted_for_routing() {
+        assert_eq!(Routed::of(CHECKED, 0), Routed::Check);
+        assert_eq!(Routed::of(WM_TIMER, REFRESH_TIMER), Routed::Refresh);
+        assert_eq!(Routed::of(WM_TIMER, REFRESH_TIMER + 1), Routed::Other);
+        assert_eq!(Routed::of(WM_PAINT, REFRESH_TIMER), Routed::Other);
     }
 
     #[test]

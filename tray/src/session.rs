@@ -387,12 +387,91 @@ struct PendingNotice {
     reminder: Option<(KeyName, Reminder)>,
 }
 
-impl PendingNotice {
-    /// A reminder left undelivered is released for a later connection; any other notice
-    /// (a rejected or expired key) would be lost, so it gets a temporary icon of its own.
-    fn shows_alone_when_late(&self) -> bool {
-        self.reminder.is_none()
+/// What a connection does with its finished key check.
+#[derive(Debug, PartialEq, Eq)]
+enum NoticePlan {
+    Nothing,
+    /// Hand the notice to the tray. `reminder` is the stage this connection claimed for it.
+    Show {
+        notice: Notice,
+        reminder: Option<Reminder>,
+    },
+    /// The reminder was claimed but there is nothing to show, so it goes back.
+    Release(Reminder),
+}
+
+/// Connections that start together all see the same due reminder; only the one whose `claim`
+/// succeeds shows it. A rejected or expired key shows its own notice and claims nothing.
+fn plan_notice(
+    name: &KeyName,
+    check: SessionCheck,
+    claim: impl FnOnce(Reminder) -> bool,
+) -> NoticePlan {
+    plan_notice_with(check, claim, |check| key_notice(name, check))
+}
+
+fn plan_notice_with(
+    mut check: SessionCheck,
+    claim: impl FnOnce(Reminder) -> bool,
+    notice: impl FnOnce(&SessionCheck) -> Option<Notice>,
+) -> NoticePlan {
+    check.reminder = notice_reminder(&check).filter(|&stage| claim(stage));
+    match (notice(&check), check.reminder) {
+        (Some(notice), reminder) => NoticePlan::Show { notice, reminder },
+        (None, Some(stage)) => NoticePlan::Release(stage),
+        (None, None) => NoticePlan::Nothing,
     }
+}
+
+/// Key notices that left the queue without reaching the tray.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Leftovers {
+    /// Notices to show with a temporary icon of their own.
+    alone: Vec<Notice>,
+    /// Claimed reminders to release so a later connection shows them.
+    release: Vec<(KeyName, Reminder)>,
+}
+
+impl Leftovers {
+    fn take(&mut self, pending: PendingNotice, show_alone: bool) {
+        match pending.reminder {
+            Some(reminder) => self.release.push(reminder),
+            None if show_alone => self.alone.push(pending.notice),
+            None => {}
+        }
+    }
+}
+
+/// Offers each waiting notice to the tray through `deliver` and drops those it took. Past
+/// the delivery window, a notice stops waiting: a claimed reminder is released for a later
+/// connection, and any other notice (a rejected or expired key) would be lost, so it gets a
+/// temporary icon of its own.
+fn sweep_notices(
+    notices: &mut Vec<PendingNotice>,
+    now: Instant,
+    mut deliver: impl FnMut(&Notice) -> bool,
+) -> Leftovers {
+    let mut leftovers = Leftovers::default();
+    let mut waiting = Vec::new();
+    for pending in notices.drain(..) {
+        if now >= pending.deadline {
+            leftovers.take(pending, true);
+        } else if !deliver(&pending.notice) {
+            waiting.push(pending);
+        }
+    }
+    *notices = waiting;
+    leftovers
+}
+
+/// The notices still waiting when the connection ends. A process that owned the tray has
+/// already lost its icon, so it does not show them again on a temporary one.
+fn abandon_notices(notices: Vec<PendingNotice>, owned_tray: bool) -> Leftovers {
+    let mut leftovers = Leftovers::default();
+    for pending in notices {
+        leftovers.take(pending, !owned_tray);
+    }
+    leftovers
 }
 
 /// Shows the notice with its own temporary icon without holding up the MCP relay.
@@ -556,7 +635,7 @@ impl Monitor<'_> {
         let Some(watch) = self.watch.take() else {
             return;
         };
-        let Ok(Some(mut check)) = watch.result.try_recv() else {
+        let Ok(Some(check)) = watch.result.try_recv() else {
             return;
         };
         self.key_line = key_line(self.source, self.name.as_ref(), Some(check.state));
@@ -566,25 +645,14 @@ impl Monitor<'_> {
         let Some(name) = self.name.clone() else {
             return;
         };
-        // Connections that start together all see the same due reminder; only the one that
-        // claims it shows it. A rejected or expired key shows its own notice instead.
-        check.reminder = notice_reminder(&check);
-        if let Some(stage) = check.reminder {
-            if !claim_reminder(&name, stage) {
-                check.reminder = None;
-            }
-        }
-        match key_notice(&name, &check) {
-            Some(notice) => self.notices.push(PendingNotice {
+        match plan_notice(&name, check, |stage| claim_reminder(&name, stage)) {
+            NoticePlan::Show { notice, reminder } => self.notices.push(PendingNotice {
                 notice,
                 deadline: Instant::now() + NOTICE_DELIVERY_WINDOW,
-                reminder: check.reminder.map(|stage| (name, stage)),
+                reminder: reminder.map(|stage| (name, stage)),
             }),
-            None => {
-                if let Some(stage) = check.reminder {
-                    release_reminder(&name, stage);
-                }
-            }
+            NoticePlan::Release(stage) => release_reminder(&name, stage),
+            NoticePlan::Nothing => {}
         }
     }
 
@@ -593,18 +661,13 @@ impl Monitor<'_> {
     /// notice is then shown with a temporary icon of its own.
     fn deliver_notices(&mut self, now: Instant) {
         let class = &self.group.window_class;
-        let mut undelivered = Vec::new();
-        self.notices.retain_mut(|pending| {
-            if now >= pending.deadline {
-                if pending.shows_alone_when_late() {
-                    show_alone_in_background(pending.notice.clone());
-                }
-                undelivered.extend(pending.reminder.take());
-                return false;
-            }
-            !notice::deliver(class, &pending.notice)
+        let leftovers = sweep_notices(&mut self.notices, now, |notice| {
+            notice::deliver(class, notice)
         });
-        for (name, stage) in undelivered {
+        for notice in leftovers.alone {
+            show_alone_in_background(notice);
+        }
+        for (name, stage) in leftovers.release {
             release_reminder(&name, stage);
         }
     }
@@ -612,15 +675,24 @@ impl Monitor<'_> {
 
 impl Drop for Monitor<'_> {
     fn drop(&mut self) {
-        // The connection ended before its tray icon took these notices.
-        for pending in self.notices.drain(..) {
-            if let Some((name, stage)) = pending.reminder {
-                release_reminder(&name, stage);
-            }
+        // The connection ended before the tray icon took these notices.
+        let leftovers = abandon_notices(std::mem::take(&mut self.notices), self.owns_tray);
+        for (name, stage) in leftovers.release {
+            release_reminder(&name, stage);
         }
         drop(self.tray.take());
         if self.owns_tray {
             unsafe { ReleaseMutex(self.group.owner.raw()) };
+        }
+        // A rejected or expired key would otherwise go unmentioned. The process is about to
+        // exit, so a background thread would die with it: show the notice here, after the
+        // worker has stopped and its output has been relayed. This holds up exit for at most
+        // REFUSAL_NOTICE_TIME, as a refused connection already does; a client that kills
+        // the process sooner takes the notice with it.
+        for notice in leftovers.alone {
+            if !notice::deliver(&self.group.window_class, &notice) {
+                notice::show_alone(&notice, REFUSAL_NOTICE_TIME);
+            }
         }
     }
 }
@@ -814,20 +886,160 @@ mod tests {
         assert_eq!(notice_reminder(&check(KeyState::Expiring(3), None)), None);
     }
 
+    fn pending(state: KeyState, reminder: Option<Reminder>, deadline: Instant) -> PendingNotice {
+        let check = check(state, reminder);
+        PendingNotice {
+            notice: key_notice(&name("school"), &check).unwrap(),
+            deadline,
+            reminder: reminder.map(|stage| (name("school"), stage)),
+        }
+    }
+
     #[test]
-    fn notices_past_the_window_show_alone_unless_they_carry_a_reminder() {
-        let notice = key_notice(&name("school"), &check(KeyState::Rejected, None)).unwrap();
-        let rejected = PendingNotice {
-            notice: notice.clone(),
-            deadline: Instant::now(),
-            reminder: None,
+    fn a_claimed_reminder_is_shown_and_kept() {
+        let mut claimed = None;
+        let plan = plan_notice(
+            &name("school"),
+            check(KeyState::Expiring(3), Some(Reminder::Days3)),
+            |stage| {
+                claimed = Some(stage);
+                true
+            },
+        );
+        assert_eq!(claimed, Some(Reminder::Days3));
+        let NoticePlan::Show { notice, reminder } = plan else {
+            panic!("expected a notice, got {plan:?}");
         };
-        assert!(rejected.shows_alone_when_late());
-        let reminder = PendingNotice {
-            notice,
-            deadline: Instant::now(),
-            reminder: Some((name("school"), Reminder::Days3)),
+        assert_eq!(reminder, Some(Reminder::Days3));
+        assert_eq!(
+            Some(notice),
+            key_notice(
+                &name("school"),
+                &check(KeyState::Expiring(3), Some(Reminder::Days3))
+            )
+        );
+    }
+
+    #[test]
+    fn a_reminder_another_connection_claimed_is_not_shown() {
+        let plan = plan_notice(
+            &name("school"),
+            check(KeyState::Expiring(3), Some(Reminder::Days3)),
+            |_| false,
+        );
+        assert_eq!(plan, NoticePlan::Nothing);
+    }
+
+    #[test]
+    fn a_claimed_reminder_without_a_notice_is_released() {
+        let plan = plan_notice_with(
+            check(KeyState::Expiring(3), Some(Reminder::Days3)),
+            |_| true,
+            |_| None,
+        );
+        assert_eq!(plan, NoticePlan::Release(Reminder::Days3));
+    }
+
+    #[test]
+    fn a_rejected_key_claims_nothing_and_shows_its_own_notice() {
+        let plan = plan_notice(
+            &name("school"),
+            check(KeyState::Rejected, Some(Reminder::Days3)),
+            |_| panic!("a rejected key must not claim its reminder"),
+        );
+        let NoticePlan::Show { notice, reminder } = plan else {
+            panic!("expected a notice, got {plan:?}");
         };
-        assert!(!reminder.shows_alone_when_late());
+        assert_eq!(reminder, None);
+        assert_eq!(
+            Some(notice),
+            key_notice(&name("school"), &check(KeyState::Rejected, None))
+        );
+    }
+
+    #[test]
+    fn a_valid_key_without_a_due_reminder_shows_nothing() {
+        let plan = plan_notice(&name("school"), check(KeyState::Valid, None), |_| {
+            panic!("nothing to claim")
+        });
+        assert_eq!(plan, NoticePlan::Nothing);
+    }
+
+    #[test]
+    fn delivered_notices_leave_nothing_behind() {
+        let later = Instant::now() + NOTICE_DELIVERY_WINDOW;
+        let mut notices = vec![
+            pending(KeyState::Expiring(3), Some(Reminder::Days3), later),
+            pending(KeyState::Rejected, None, later),
+        ];
+        let mut offered = 0;
+        let leftovers = sweep_notices(&mut notices, Instant::now(), |_| {
+            offered += 1;
+            true
+        });
+        assert_eq!(offered, 2);
+        assert!(notices.is_empty());
+        assert_eq!(leftovers, Leftovers::default());
+    }
+
+    #[test]
+    fn notices_keep_waiting_inside_the_window() {
+        let later = Instant::now() + NOTICE_DELIVERY_WINDOW;
+        let mut notices = vec![pending(KeyState::Rejected, None, later)];
+        let leftovers = sweep_notices(&mut notices, Instant::now(), |_| false);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(leftovers, Leftovers::default());
+    }
+
+    #[test]
+    fn past_the_window_reminders_are_released_and_other_notices_show_alone() {
+        let now = Instant::now();
+        let reminder = pending(KeyState::Expiring(3), Some(Reminder::Days3), now);
+        let rejected = pending(KeyState::Rejected, None, now);
+        let alone = rejected.notice.clone();
+        let mut notices = vec![reminder, rejected];
+        let leftovers = sweep_notices(&mut notices, now, |_| panic!("too late to deliver"));
+        assert!(notices.is_empty());
+        assert_eq!(
+            leftovers,
+            Leftovers {
+                alone: vec![alone],
+                release: vec![(name("school"), Reminder::Days3)],
+            }
+        );
+    }
+
+    #[test]
+    fn an_ended_connection_releases_reminders_and_shows_other_notices_alone() {
+        let later = Instant::now() + NOTICE_DELIVERY_WINDOW;
+        let rejected = pending(KeyState::Rejected, None, later);
+        let alone = rejected.notice.clone();
+        let notices = vec![
+            pending(KeyState::Expiring(0), Some(Reminder::Today), later),
+            rejected,
+        ];
+        assert_eq!(
+            abandon_notices(notices, false),
+            Leftovers {
+                alone: vec![alone],
+                release: vec![(name("school"), Reminder::Today)],
+            }
+        );
+    }
+
+    #[test]
+    fn an_ended_connection_that_owned_the_tray_only_releases_reminders() {
+        let later = Instant::now() + NOTICE_DELIVERY_WINDOW;
+        let notices = vec![
+            pending(KeyState::Expiring(0), Some(Reminder::Today), later),
+            pending(KeyState::Expired, None, later),
+        ];
+        assert_eq!(
+            abandon_notices(notices, true),
+            Leftovers {
+                alone: Vec::new(),
+                release: vec![(name("school"), Reminder::Today)],
+            }
+        );
     }
 }

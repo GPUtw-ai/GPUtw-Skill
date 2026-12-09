@@ -12,6 +12,7 @@ use crate::notice::Notice;
 use crate::text::Text;
 use memory::Memory;
 use source::StatusSource;
+use std::cell::RefCell;
 
 /// Polling interval after the first check, which runs when a process takes the icon.
 pub const POLL_INTERVAL_MS: u32 = 10 * 60 * 1_000;
@@ -102,6 +103,18 @@ pub fn check(
     }
 }
 
+/// What the tray does once a poll has been applied.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// Another balloon is still current. The menu is updated; notify again shortly.
+    Defer,
+    /// Save nothing: there was no usable `platform-status.json`, or Windows did not show
+    /// the notice. The next poll tries again.
+    Keep,
+    /// Save this to `platform-status.json`.
+    Save(Memory),
+}
+
 /// The tray's platform state between polls.
 #[derive(Debug, Default)]
 pub struct Tracker {
@@ -118,6 +131,30 @@ impl Tracker {
     /// the poll reads `platform-status.json` itself.
     pub fn previous(&self) -> Option<Memory> {
         self.memory.clone()
+    }
+
+    /// Applies a finished poll and shows its notice through `show`, which returns whether
+    /// Windows took it. `remembered` is false when `platform-status.json` exists but could
+    /// not be read: then only the menu is updated, and nothing is shown or saved. `recent`
+    /// is true while another balloon is still current. `tracker` is not borrowed while
+    /// `show` runs, since showing a balloon can dispatch messages to the tray window.
+    pub fn finish(
+        tracker: &RefCell<Tracker>,
+        check: Check,
+        remembered: bool,
+        recent: bool,
+        show: impl FnOnce(&Notice) -> bool,
+    ) -> Finish {
+        if remembered && check.notice.is_some() && recent {
+            tracker.borrow_mut().accept(check, false);
+            return Finish::Defer;
+        }
+        // Show before saving: a notice Windows did not take is tried again at the next poll.
+        let delivered = remembered && check.notice.as_ref().is_none_or(show);
+        match tracker.borrow_mut().accept(check, delivered) {
+            Some(memory) => Finish::Save(memory),
+            None => Finish::Keep,
+        }
     }
 
     /// Applies a finished poll. `delivered` is true when there was no notice or Windows showed
@@ -313,5 +350,82 @@ mod tests {
         let saved = tracker.accept(retry, true).unwrap();
         assert_eq!(saved.seen, ["a1", "a2"]);
         assert_eq!(tracker.previous(), Some(saved));
+    }
+
+    fn first_poll() -> Check {
+        check(&documents(), None, ContentLang::English, &EN)
+    }
+
+    /// Runs `Tracker::finish` and reports whether it asked to show the notice.
+    fn finish(
+        tracker: &RefCell<Tracker>,
+        check: Check,
+        remembered: bool,
+        recent: bool,
+        shown: bool,
+    ) -> (Finish, bool) {
+        let mut asked = false;
+        let finish = Tracker::finish(tracker, check, remembered, recent, |_| {
+            // The tray may read the tracker while the balloon is being shown.
+            assert!(tracker.try_borrow_mut().is_ok());
+            asked = true;
+            shown
+        });
+        (finish, asked)
+    }
+
+    #[test]
+    fn a_notice_waits_while_another_balloon_is_current() {
+        let tracker = RefCell::new(Tracker::default());
+        let (finish, asked) = finish(&tracker, first_poll(), true, true, true);
+        assert_eq!(finish, Finish::Defer);
+        assert!(!asked);
+        assert_eq!(tracker.borrow().previous(), None);
+        assert_eq!(
+            tracker.borrow().view().level,
+            Some(Some(Level::Operational))
+        );
+    }
+
+    #[test]
+    fn a_poll_without_a_notice_is_not_deferred() {
+        let tracker = RefCell::new(Tracker::default());
+        let first = first_poll();
+        let quiet = check(&documents(), Some(&first.memory), ContentLang::English, &EN);
+        let (finish, asked) = finish(&tracker, quiet, true, true, false);
+        assert_eq!(finish, Finish::Save(first.memory));
+        assert!(!asked);
+    }
+
+    #[test]
+    fn an_unreadable_record_file_updates_only_the_menu() {
+        let tracker = RefCell::new(Tracker::default());
+        let (finish, asked) = finish(&tracker, first_poll(), false, false, true);
+        assert_eq!(finish, Finish::Keep);
+        assert!(!asked);
+        assert_eq!(tracker.borrow().previous(), None);
+        assert_eq!(
+            tracker.borrow().view().level,
+            Some(Some(Level::Operational))
+        );
+    }
+
+    #[test]
+    fn a_notice_windows_did_not_show_is_not_saved() {
+        let tracker = RefCell::new(Tracker::default());
+        let (finish, asked) = finish(&tracker, first_poll(), true, false, false);
+        assert_eq!(finish, Finish::Keep);
+        assert!(asked);
+        assert_eq!(tracker.borrow().previous(), None);
+    }
+
+    #[test]
+    fn a_shown_notice_is_saved() {
+        let tracker = RefCell::new(Tracker::default());
+        let expected = first_poll().memory;
+        let (finish, asked) = finish(&tracker, first_poll(), true, false, true);
+        assert_eq!(finish, Finish::Save(expected.clone()));
+        assert!(asked);
+        assert_eq!(tracker.borrow().previous(), Some(expected));
     }
 }

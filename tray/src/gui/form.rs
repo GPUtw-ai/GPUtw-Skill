@@ -8,6 +8,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::core::PCWSTR;
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::HFONT;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, BST_UNCHECKED, DATETIMEPICK_CLASSW, DTM_GETSYSTEMTIME, DTM_SETSYSTEMTIME,
@@ -25,31 +26,61 @@ const FORM_CLASS: &str = "GPUtwMcpForm";
 
 pub struct Controls {
     pub window: HWND,
-    dpi: u32,
-    font: Font,
+    dpi: Cell<u32>,
+    font: RefCell<Font>,
+    /// Each control's latest 96-DPI rect, so `rescale` can redo the layout.
+    placed: RefCell<Vec<(HWND, Rect)>>,
 }
 
 impl Controls {
     pub fn new(window: HWND) -> Self {
-        let dpi = unsafe { GetDpiForWindow(window) }.max(96);
+        Self::with_dpi(window, unsafe { GetDpiForWindow(window) })
+    }
+
+    pub fn with_dpi(window: HWND, dpi: u32) -> Self {
+        let dpi = dpi.max(96);
         Self {
             window,
-            dpi,
-            font: Font::for_dpi(dpi),
+            dpi: Cell::new(dpi),
+            font: RefCell::new(Font::for_dpi(dpi)),
+            placed: RefCell::new(Vec::new()),
         }
     }
 
     pub fn dpi(&self) -> u32 {
-        self.dpi
+        self.dpi.get()
     }
 
-    pub fn set_dpi(&mut self, dpi: u32) {
-        self.dpi = dpi;
-        self.font = Font::for_dpi(dpi);
+    pub fn set_dpi(&self, dpi: u32) {
+        let dpi = dpi.max(96);
+        self.dpi.set(dpi);
+        *self.font.borrow_mut() = Font::for_dpi(dpi);
     }
 
     pub fn px(&self, value: i32) -> i32 {
-        scale(value, self.dpi)
+        scale(value, self.dpi())
+    }
+
+    fn font(&self) -> HFONT {
+        self.font.borrow().raw()
+    }
+
+    /// Moves and refonts every control for a new DPI, keeping their 96-DPI layout.
+    /// Returns false, and does nothing, when the controls are already at that DPI.
+    pub fn rescale(&self, dpi: u32) -> bool {
+        if dpi.max(96) == self.dpi() {
+            return false;
+        }
+        self.set_dpi(dpi);
+        let placed = self.placed.borrow().clone();
+        for (control, rect) in placed {
+            let (x, y, width, height) = pixels(rect, self.dpi());
+            unsafe {
+                MoveWindow(control, x, y, width, height, 1);
+                SendMessageW(control, WM_SETFONT, self.font() as WPARAM, 1);
+            }
+        }
+        true
     }
 
     pub fn add(
@@ -62,23 +93,25 @@ impl Controls {
         rect: Rect,
     ) -> HWND {
         let text = wide(text);
+        let (x, y, width, height) = pixels(rect, self.dpi());
         let control = unsafe {
             CreateWindowExW(
                 ex_style,
                 class,
                 text.as_ptr(),
                 WS_CHILD | WS_VISIBLE | style,
-                self.px(rect.0),
-                self.px(rect.1),
-                self.px(rect.2),
-                self.px(rect.3),
+                x,
+                y,
+                width,
+                height,
                 self.window,
                 id as isize as HMENU,
                 GetModuleHandleW(null()),
                 null(),
             )
         };
-        unsafe { SendMessageW(control, WM_SETFONT, self.font.raw() as WPARAM, 1) };
+        unsafe { SendMessageW(control, WM_SETFONT, self.font() as WPARAM, 1) };
+        remember(&mut self.placed.borrow_mut(), control, rect);
         control
     }
 
@@ -257,21 +290,42 @@ impl Controls {
     }
 
     pub fn place(&self, id: i32, rect: Rect) {
-        unsafe {
-            MoveWindow(
-                self.item(id),
-                self.px(rect.0),
-                self.px(rect.1),
-                self.px(rect.2),
-                self.px(rect.3),
-                1,
-            )
-        };
+        let control = self.item(id);
+        let (x, y, width, height) = pixels(rect, self.dpi());
+        unsafe { MoveWindow(control, x, y, width, height, 1) };
+        remember(&mut self.placed.borrow_mut(), control, rect);
     }
 
     pub fn refont(&self, id: i32) {
-        unsafe { SendMessageW(self.item(id), WM_SETFONT, self.font.raw() as WPARAM, 1) };
+        unsafe { SendMessageW(self.item(id), WM_SETFONT, self.font() as WPARAM, 1) };
     }
+}
+
+/// A 96-DPI rect in pixels at `dpi`.
+fn pixels(rect: Rect, dpi: u32) -> Rect {
+    (
+        scale(rect.0, dpi),
+        scale(rect.1, dpi),
+        scale(rect.2, dpi),
+        scale(rect.3, dpi),
+    )
+}
+
+/// Records the latest 96-DPI rect of `control`.
+fn remember(placed: &mut Vec<(HWND, Rect)>, control: HWND, rect: Rect) {
+    if control.is_null() {
+        return;
+    }
+    match placed.iter_mut().find(|(known, _)| *known == control) {
+        Some(entry) => entry.1 = rect,
+        None => placed.push((control, rect)),
+    }
+}
+
+/// The DPI to build a form at: its owner's, so a form over a window on a second monitor
+/// matches it, or else the form window's own. `GetDpiForWindow` gives 0 on failure.
+fn form_dpi(owner: Option<u32>, own: u32) -> u32 {
+    owner.filter(|&dpi| dpi != 0).unwrap_or(own).max(96)
 }
 
 pub fn window_text(window: HWND) -> String {
@@ -381,16 +435,21 @@ pub fn run_modal(owner: HWND, form: &mut dyn Form) -> bool {
     if window.is_null() {
         return false;
     }
-    let controls = Controls::new(window);
-    place(
-        window,
-        owner,
-        (controls.px(width), controls.px(height)),
-        style,
-        ex_style,
-        controls.dpi(),
-    );
-    let _ = host.controls.set(controls);
+    // The window starts on the primary monitor; build for the owner's monitor instead.
+    let owner_dpi = (!owner.is_null()).then(|| unsafe { GetDpiForWindow(owner) });
+    let dpi = form_dpi(owner_dpi, unsafe { GetDpiForWindow(window) });
+    let _ = host.controls.set(Controls::with_dpi(window, dpi));
+    if let Some(controls) = host.controls.get() {
+        // A WM_DPICHANGED sent while placing carries this same DPI, so it changes nothing.
+        place(
+            window,
+            owner,
+            (controls.px(width), controls.px(height)),
+            style,
+            ex_style,
+            controls.dpi(),
+        );
+    }
     if let (Some(controls), Ok(mut form)) = (host.controls.get(), host.form.try_borrow_mut()) {
         form.create(controls);
         if let Some(timeout) = form.timeout() {
@@ -490,6 +549,30 @@ unsafe extern "system" fn form_proc(
             host.command(IDCANCEL, BN_CLICKED);
             0
         }
+        WM_DPICHANGED => {
+            // Placing the form on its owner's monitor sends this at the DPI the form was
+            // already sized for; the suggested rect then scales that size a second time.
+            let dpi = (wparam & 0xffff) as u32;
+            if host
+                .controls
+                .get()
+                .is_some_and(|controls| controls.rescale(dpi))
+            {
+                let suggested = unsafe { *(lparam as *const RECT) };
+                unsafe {
+                    SetWindowPos(
+                        window,
+                        null_mut(),
+                        suggested.left,
+                        suggested.top,
+                        suggested.right - suggested.left,
+                        suggested.bottom - suggested.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+            }
+            0
+        }
         WM_DESTROY => {
             // The child controls still exist here, so `cancel` can clear them.
             host.abandon();
@@ -534,6 +617,48 @@ mod tests {
         // No window: these tests only drive the host's bookkeeping.
         let _ = host.controls.set(Controls::new(null_mut()));
         host
+    }
+
+    #[test]
+    fn a_form_takes_its_owners_dpi() {
+        assert_eq!(form_dpi(Some(144), 96), 144);
+        assert_eq!(form_dpi(Some(120), 192), 120);
+        // GetDpiForWindow returns 0 for a window it cannot read.
+        assert_eq!(form_dpi(Some(0), 144), 144);
+        assert_eq!(form_dpi(None, 120), 120);
+        assert_eq!(form_dpi(None, 0), 96);
+    }
+
+    #[test]
+    fn rects_scale_to_pixels() {
+        assert_eq!(pixels((10, 20, 100, 28), 96), (10, 20, 100, 28));
+        assert_eq!(pixels((10, 20, 100, 28), 144), (15, 30, 150, 42));
+    }
+
+    #[test]
+    fn only_a_new_dpi_rescales() {
+        // Placing the form on its owner's monitor reports the DPI it was built for.
+        let controls = Controls::with_dpi(null_mut(), 144);
+        assert!(!controls.rescale(144));
+        assert_eq!(controls.dpi(), 144);
+        // A drag to another monitor does rescale.
+        assert!(controls.rescale(96));
+        assert_eq!(controls.dpi(), 96);
+        // Below 96 is read as 96, which is no change.
+        assert!(!controls.rescale(0));
+    }
+
+    #[test]
+    fn a_control_keeps_its_latest_rect() {
+        let (a, b) = (1usize as HWND, 2usize as HWND);
+        let mut placed = Vec::new();
+        remember(&mut placed, a, (0, 0, 10, 10));
+        remember(&mut placed, b, (0, 20, 10, 10));
+        remember(&mut placed, a, (5, 5, 20, 20));
+        assert_eq!(placed, vec![(a, (5, 5, 20, 20)), (b, (0, 20, 10, 10))]);
+        // A control that failed to be created is not tracked.
+        remember(&mut placed, null_mut(), (1, 1, 1, 1));
+        assert_eq!(placed.len(), 2);
     }
 
     #[test]

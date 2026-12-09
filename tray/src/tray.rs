@@ -5,7 +5,7 @@ use crate::notice::{Notice, NoticeAction, COPYDATA_ID, MAX_NOTICE_BYTES};
 use crate::platform::memory::{Memory, Stored};
 use crate::platform::present::{announcements_line, menu_label, status_line};
 use crate::platform::source::GpuTwStatus;
-use crate::platform::{self, Check, Tracker};
+use crate::platform::{self, Check, Finish, Tracker};
 use crate::text::{fill, t, Text};
 use crate::updates::{self, Cache, Report, Source, RELEASE_URL};
 use crate::win::wide;
@@ -498,23 +498,20 @@ impl Notification {
             .last_balloon
             .get()
             .is_some_and(|shown| shown.elapsed() < BALLOON_GAP);
-        if remembered && check.notice.is_some() && recent {
-            // Another balloon is still current. Update the menu now and notify shortly.
-            self.platform.borrow_mut().accept(check, false);
-            unsafe { SetTimer(window, STATUS_SOON_TIMER, STATUS_SOON_MS, None) };
-            return;
-        }
-        // Show before saving: a notice Windows did not take is tried again at the next poll.
-        // Without a usable `platform-status.json`, only the menu is updated and nothing is
-        // notified or saved; the next poll reads the file again.
-        let delivered = remembered
-            && check
-                .notice
-                .as_ref()
-                .is_none_or(|notice| self.show(window, notice));
-        let saved = self.platform.borrow_mut().accept(check, delivered);
-        if let (Some(memory), Ok(dir)) = (saved, DataDir::user()) {
-            let _ = memory.save(&dir);
+        let finish = Tracker::finish(&self.platform, check, remembered, recent, |notice| {
+            self.show(window, notice)
+        });
+        match finish {
+            // Another balloon is still current. The menu is updated; notify shortly.
+            Finish::Defer => unsafe {
+                SetTimer(window, STATUS_SOON_TIMER, STATUS_SOON_MS, None);
+            },
+            Finish::Keep => {}
+            Finish::Save(memory) => {
+                if let Ok(dir) = DataDir::user() {
+                    let _ = memory.save(&dir);
+                }
+            }
         }
     }
 }
