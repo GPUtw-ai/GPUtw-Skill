@@ -1,0 +1,35 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Editors, operating systems and logs
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vs/
+.vscode/
+*.iml
+*.suo
+*.user
+*.swp
+*~
+*.log
+
+# Python integration tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+.coverage
+htmlcov/
+
+# Generated files from this project
+/dist/
+/tray/target/
+/node_modules/
+/.npm-cache/
+/.runtime/

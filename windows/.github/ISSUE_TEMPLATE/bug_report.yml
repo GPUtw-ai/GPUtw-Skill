@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in the Windows launcher does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This launcher is unofficial and is not supported by GPUtw. Remove API keys and account-specific data from everything you paste below.
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version
+      description: Shown in the notification-area menu, or run `gputw-mcp-cli.exe --version`.
+      placeholder: v0.4.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      placeholder: Codex, Claude Code, ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: upstream
+    attributes:
+      label: Packaged upstream.json
+      description: The `upstream.json` from your `GPUtw-MCP` folder.
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove API keys and account-specific data first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed API keys and account-specific data from this report.
+          required: true
+        - label: The problem is in this launcher, not in the GPUtw platform or the official MCP server.
+          required: true
