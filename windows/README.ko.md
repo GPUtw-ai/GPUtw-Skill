@@ -11,8 +11,8 @@
 
 GPUtw 공식 MCP 서버를 Windows에서 실행하는 포터블 런처입니다. MCP 클라이언트가 연결하면 Rust로 만든 런처가 서버를 시작합니다. 알림 영역 아이콘 하나로 연결 상태를 확인하고 서버를 종료하거나 공식 릴리스 소식을 확인할 수 있습니다. 배포용 압축 파일에는 공식 서버와 서버 실행에 필요한 Node.js가 들어 있습니다.
 
-> [!IMPORTANT]
-> **비공식 애플리케이션입니다.** 이 프로젝트는 GPUtw가 만들거나 보증하거나 지원하지 않으며, GPUtw 공식 MCP 서버를 Windows용으로 패키징한 것입니다. GPUtw 플랫폼이나 MCP 서버 자체의 문제는 GPUtw에 문의하세요.
+> [!NOTE]
+> **커뮤니티 기여로, 현재 GPUtw 공식 Skill의 일부입니다.** CXPh03n1x(FHSH)가 만들었으며 2026-12-11부터 [GPUtw-ai/GPUtw-Skill](https://github.com/GPUtw-ai/GPUtw-Skill)에 포함되었습니다. 문제는 그곳에 보고해 주세요. CXPh03n1x 님, 감사합니다!
 
 ## 빠른 시작
 

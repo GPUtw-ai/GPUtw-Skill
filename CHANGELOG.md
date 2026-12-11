@@ -120,3 +120,10 @@ MCP 伺服器 **1.2.0**（`@gputw/mcp-server`）：跟上 1.2.0 文件收錄的 
 - `get-instance-resources` 說明補上記憶體與 `/dev/shm` 欄位語意
 - 遮蔽範圍加上 `gtv_live_…` / `gtv_test_…`
 - 80 個離線測試（新增 11 個）
+
+## 未發布 — 2026-12-11
+
+**Windows 啟動器**（`windows/`），社群貢獻者 CXPh03n1x（FHSH）開發，連同完整提交紀錄收錄自 [CXPhoenix/gputw-mcp-windows](https://github.com/CXPhoenix/gputw-mcp-windows)（MIT）。
+- 免安裝 Rust 啟動器，內含官方 MCP 伺服器與 Node.js；通知區域圖示、API 金鑰管理（Windows 認證管理員）、Skill 安裝、上游版本提醒
+- 說明文件改為「已納入官方 Skill」，問題與資安回報改到本儲存庫
+- CI：連結檢查略過 `windows/site/`（VitePress 無副檔名連結，由其文件工作流程自行檢查）

@@ -1,6 +1,6 @@
 # Security policy
 
-GPUtw MCP for Windows is an unofficial launcher, not made, endorsed or supported by GPUtw. This policy covers the launcher, the key manager, the Skill installer and the packaging scripts in this repository. Vulnerabilities in the GPUtw platform or in the official GPUtw MCP server should be reported to GPUtw.
+GPUtw MCP for Windows was built by CXPh03n1x (FHSH) and is part of the official GPUtw Skill repository. This policy covers the launcher, the key manager, the Skill installer and the packaging scripts in this repository. Vulnerabilities in the GPUtw platform or in the official GPUtw MCP server should be reported to GPUtw.
 
 ## Supported versions
 
@@ -10,7 +10,7 @@ Only the latest release receives security fixes. Update to it before you report 
 
 Do not open a public issue. Report it privately through GitHub instead:
 
-1. Open the repository's [Security tab](https://github.com/CXPhoenix/gputw-mcp-windows/security).
+1. Open the [GPUtw-Skill Security tab](https://github.com/GPUtw-ai/GPUtw-Skill/security).
 2. Choose **Report a vulnerability** and describe the problem, the affected version and how to reproduce it.
 
 Never include a real API key in a report. You can expect a first answer within 7 days. Once a fix is released, the advisory is published with credit to you, unless you prefer to stay anonymous.

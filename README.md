@@ -35,6 +35,10 @@ claude mcp add gputw -s user -e GPUTW_API_KEY=gputw_live_xxx -- npx -y @gputw/mc
 
 Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai 上傳：見 [`SETUP.md`](./SETUP.md)。
 
+## Windows 啟動器
+
+[`windows/`](./windows/README.zh-TW.md)：免安裝的 Windows 版 MCP 啟動器（Rust），內含官方 MCP 伺服器與 Node.js，通知區域圖示可看狀態、停止伺服器、管理 API 金鑰（存在 Windows 認證管理員）並安裝 Skill。完整說明：<https://cxphoenix.github.io/gputw-mcp-windows/>
+
 ## 更新
 
 | 安裝方式 | 更新 |
@@ -71,6 +75,10 @@ Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai 上傳：見 [`SETU
 - GPUtw 官方文件：<https://gputw.ai/zh-TW/docs>
 - 主權模型 API：<https://gputw.ai/zh-TW/docs/model-api>
 - 服務狀態：<https://gputw.ai/zh-TW/status>
+
+## 致謝
+
+- **CXPh03n1x（FHSH）**：打造 Windows 版 MCP 啟動器（[`windows/`](./windows/README.zh-TW.md)，原始專案 [CXPhoenix/gputw-mcp-windows](https://github.com/CXPhoenix/gputw-mcp-windows)），從系統匣、金鑰管理到四語文件一手包辦。非常感謝你為 GPUtw 社群的付出！
 
 ## 授權
 

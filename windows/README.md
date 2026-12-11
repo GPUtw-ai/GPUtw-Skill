@@ -11,8 +11,8 @@
 
 A portable Windows launcher for the official GPUtw MCP server. The Rust launcher starts the server when an MCP client connects and gives you one notification-area icon to see its status, stop it, and check upstream releases. The archive includes the official server and the Node.js runtime it uses.
 
-> [!IMPORTANT]
-> **Unofficial application.** This project is not made, endorsed or supported by GPUtw. It only packages the official GPUtw MCP server for Windows. For problems with the GPUtw platform or the MCP server itself, contact GPUtw.
+> [!NOTE]
+> **Community contribution, now part of the official GPUtw Skill.** Built by CXPh03n1x (FHSH) and adopted into [GPUtw-ai/GPUtw-Skill](https://github.com/GPUtw-ai/GPUtw-Skill) on 2026-12-11. Report problems there. Thank you, CXPh03n1x!
 
 ## Quick start
 

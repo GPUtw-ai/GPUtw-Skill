@@ -11,8 +11,8 @@
 
 GPUtw 官方 MCP 的 Windows 可攜啟動器。Rust 程式會在 MCP 用戶端連線時啟動伺服器，並用一個通知區圖示呈現狀態、提供關閉功能及檢查官方更新。套件已內附官方 MCP 和所需的 Node.js 執行環境。
 
-> [!IMPORTANT]
-> **非官方應用程式。** 本專案並非由 GPUtw 開發、背書或提供支援，只是把 GPUtw 官方 MCP 伺服器包裝成 Windows 版本。GPUtw 平台或 MCP 伺服器本身的問題，請直接洽詢 GPUtw。
+> [!NOTE]
+> **社群貢獻，現已納入 GPUtw 官方 Skill。** 由 CXPh03n1x（FHSH）開發，2026-12-11 起收錄於 [GPUtw-ai/GPUtw-Skill](https://github.com/GPUtw-ai/GPUtw-Skill)，問題請在那裡回報。感謝 CXPh03n1x！
 
 ## 快速開始
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with GPUtw MCP for Windows. This is an unofficial, independently maintained launcher: it is not made, endorsed or supported by GPUtw. Problems with the GPUtw platform, its API or the MCP server itself belong with GPUtw, not here.
+Thanks for helping with GPUtw MCP for Windows. It was built by CXPh03n1x (FHSH) and is part of the official GPUtw Skill repository since 2026-12-11; upstream development continues at [CXPhoenix/gputw-mcp-windows](https://github.com/CXPhoenix/gputw-mcp-windows).
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
