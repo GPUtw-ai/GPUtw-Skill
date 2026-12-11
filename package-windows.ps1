@@ -53,6 +53,7 @@ try {
         'gputw-mcp.exe' = $launcher
         'gputw-mcp-cli.exe' = $cli
         'README.md' = (Join-Path $repo 'README.md')
+        'LICENSE' = (Join-Path $repo 'LICENSE')
         'upstream.json' = $upstreamPath
         'runtime/node.exe' = $node
         'runtime/stdio.mjs' = $server

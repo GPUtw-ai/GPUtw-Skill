@@ -258,6 +258,15 @@ body, code, pre, .infographic, .doc-downloads { font-variant-ligatures: none; fo
 
 .VPFooter { border-top: 1px solid var(--hud-line) !important; font-size: 12px; }
 
+/* Unofficial notice, author and AI usage, on every page. */
+.site-footer { border-top: 1px solid var(--hud-line); font-size: 12px; line-height: 1.7; color: var(--vp-c-text-2); }
+.site-footer p { margin: 0; }
+.site-footer__notice { color: var(--hud-cyan); }
+.site-footer__meta { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.site-footer--doc { margin-top: 48px; padding-top: 20px; }
+.site-footer--page { position: relative; padding: 24px; text-align: center; }
+.site-footer--page .site-footer__meta { justify-content: center; }
+
 @media (prefers-reduced-motion: reduce) {
   .hud-scan, .VPHero .name .clip { animation: none; }
 }
@@ -266,7 +275,7 @@ body, code, pre, .infographic, .doc-downloads { font-variant-ligatures: none; fo
 @page { size: A4; margin: 12mm 0; }
 @media print {
   html, body { background: var(--hud-bg) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .VPNav, .VPLocalNav, .VPSidebar, .VPDocAside, .aside, .VPDocFooter, .VPFooter, .doc-downloads,
+  .VPNav, .VPLocalNav, .VPSidebar, .VPDocAside, .aside, .VPDocFooter, .VPFooter, .site-footer, .doc-downloads,
   .hud-scan, .hud-glow, .VPSkipLink, .header-anchor, .vp-doc div[class*='language-'] > button.copy { display: none !important; }
   /* Blur, noise and glass are rasterized page by page in a PDF and make it huge.
      Print keeps the vector parts: colors, borders, cut corners and gradients. */

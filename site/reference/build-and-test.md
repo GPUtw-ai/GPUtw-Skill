@@ -33,4 +33,4 @@ Include the launcher version, the packaged `upstream.json`, Windows version, MCP
 
 ## License and attribution {#license-and-attribution}
 
-The distribution includes the licenses and notices for GPUtw MCP, Node.js, and bundled dependencies in `licenses/`. A license for the independently maintained Windows launcher has yet to be selected.
+The distribution includes the licenses and notices for GPUtw MCP, Node.js, and bundled dependencies in `licenses/`. The Windows launcher itself is released under the [MIT License](https://github.com/CXPhoenix/gputw-mcp-windows/blob/main/LICENSE).

@@ -33,4 +33,4 @@ npm run build
 
 ## 라이선스 및 출처 표기 {#license-and-attribution}
 
-배포 패키지의 `licenses/` 폴더에는 GPUtw MCP, Node.js, 번들 의존성의 라이선스와 고지 사항이 들어 있습니다. 별도로 유지 관리하는 Windows 런처의 라이선스는 아직 정해지지 않았습니다.
+배포 패키지의 `licenses/` 폴더에는 GPUtw MCP, Node.js, 번들 의존성의 라이선스와 고지 사항이 들어 있습니다. 별도로 유지 관리하는 Windows 런처는 [MIT 라이선스](https://github.com/CXPhoenix/gputw-mcp-windows/blob/main/LICENSE)로 배포됩니다.

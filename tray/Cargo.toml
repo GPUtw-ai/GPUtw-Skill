@@ -2,6 +2,7 @@
 name = "gputw-mcp"
 version = "0.4.0"
 edition = "2021"
+license = "MIT"
 
 [lib]
 name = "gputw_mcp"

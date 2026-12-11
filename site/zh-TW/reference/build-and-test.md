@@ -33,4 +33,4 @@ npm run build
 
 ## 授權與出處聲明 {#license-and-attribution}
 
-發行套件的 `licenses/` 收錄 GPUtw MCP、Node.js 和內含相依套件的授權與聲明。本專案獨立維護的 Windows 啟動器尚未選定授權。
+發行套件的 `licenses/` 收錄 GPUtw MCP、Node.js 和內含相依套件的授權與聲明。本專案獨立維護的 Windows 啟動器採用 [MIT 授權](https://github.com/CXPhoenix/gputw-mcp-windows/blob/main/LICENSE)。

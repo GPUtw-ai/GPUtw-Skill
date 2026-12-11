@@ -11,6 +11,9 @@
 
 GPUtw 공식 MCP 서버를 Windows에서 실행하는 포터블 런처입니다. MCP 클라이언트가 연결하면 Rust로 만든 런처가 서버를 시작합니다. 알림 영역 아이콘 하나로 연결 상태를 확인하고 서버를 종료하거나 공식 릴리스 소식을 확인할 수 있습니다. 배포용 압축 파일에는 공식 서버와 서버 실행에 필요한 Node.js가 들어 있습니다.
 
+> [!IMPORTANT]
+> **비공식 애플리케이션입니다.** 이 프로젝트는 GPUtw가 만들거나 보증하거나 지원하지 않으며, GPUtw 공식 MCP 서버를 Windows용으로 패키징한 것입니다. GPUtw 플랫폼이나 MCP 서버 자체의 문제는 GPUtw에 문의하세요.
+
 ## 빠른 시작
 
 1. `GPUtw-MCP-windows-x64.zip`의 압축을 풉니다. 파일을 옮길 때는 `GPUtw-MCP` 폴더 전체를 옮기세요.
@@ -40,4 +43,16 @@ GPUtw 공식 MCP 서버를 Windows에서 실행하는 포터블 런처입니다.
 
 ## 라이선스 및 출처 표기
 
-배포 패키지의 `licenses/` 폴더에는 GPUtw MCP, Node.js, 번들 의존성의 라이선스와 고지 사항이 들어 있습니다. 별도로 유지 관리하는 Windows 런처의 라이선스는 아직 정해지지 않았습니다.
+배포 패키지의 `licenses/` 폴더에는 GPUtw MCP, Node.js, 번들 의존성의 라이선스와 고지 사항이 들어 있습니다. 별도로 유지 관리하는 Windows 런처는 [MIT 라이선스](LICENSE)로 배포됩니다.
+
+## 작성자
+
+CXPh03n1x (FHSH)
+
+## AI 사용 고지
+
+이 프로젝트는 Codex와 Claude의 도움을 받아 제작했습니다.
+
+## 기여하기
+
+Issue나 Pull Request를 열기 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요. 보안 취약점은 [SECURITY.md](SECURITY.md)에 따라 신고해 주세요. 모든 참여자는 [행동 강령](CODE_OF_CONDUCT.md)을 따릅니다.

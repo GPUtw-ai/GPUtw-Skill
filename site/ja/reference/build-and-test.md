@@ -33,4 +33,4 @@ npm run build
 
 ## ライセンスとクレジット {#license-and-attribution}
 
-配布物の `licenses/` フォルダーには、GPUtw MCP、Node.js、同梱の依存関係に関するライセンスと著作権表記を収録しています。独自に管理している Windows ランチャーのライセンスは未定です。
+配布物の `licenses/` フォルダーには、GPUtw MCP、Node.js、同梱の依存関係に関するライセンスと著作権表記を収録しています。独自に管理している Windows ランチャー自体は [MIT ライセンス](https://github.com/CXPhoenix/gputw-mcp-windows/blob/main/LICENSE)で公開しています。

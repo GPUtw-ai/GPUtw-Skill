@@ -11,6 +11,9 @@
 
 GPUtw 公式 MCP サーバーを Windows で使うためのポータブルランチャーです。MCP クライアントが接続すると、Rust 製のランチャーがサーバーを起動します。通知領域のアイコンで接続状況の確認、サーバーの停止、公式リリースの確認ができます。配布ファイルには公式サーバーと、その実行に必要な Node.js を同梱しています。
 
+> [!IMPORTANT]
+> **非公式アプリケーションです。** 本プロジェクトは GPUtw が開発・承認・サポートしているものではなく、GPUtw 公式 MCP サーバーを Windows 向けにパッケージしたものです。GPUtw プラットフォームや MCP サーバー自体の問題は GPUtw にお問い合わせください。
+
 ## クイックスタート
 
 1. `GPUtw-MCP-windows-x64.zip` を展開します。移動するときは `GPUtw-MCP` フォルダーごと移動してください。
@@ -40,4 +43,16 @@ GPUtw 公式 MCP サーバーを Windows で使うためのポータブルラン
 
 ## ライセンスとクレジット
 
-配布物の `licenses/` フォルダーには、GPUtw MCP、Node.js、同梱の依存関係に関するライセンスと著作権表記を収録しています。独自に管理している Windows ランチャーのライセンスは未定です。
+配布物の `licenses/` フォルダーには、GPUtw MCP、Node.js、同梱の依存関係に関するライセンスと著作権表記を収録しています。独自に管理している Windows ランチャー自体は [MIT ライセンス](LICENSE)で公開しています。
+
+## 作者
+
+CXPh03n1x (FHSH)
+
+## AI 利用について
+
+本プロジェクトは Codex と Claude の支援を受けて構築しました。
+
+## コントリビュート
+
+Issue や Pull Request を出す前に [CONTRIBUTING.md](CONTRIBUTING.md) をお読みください。脆弱性の報告は [SECURITY.md](SECURITY.md) を参照してください。参加者は全員[行動規範](CODE_OF_CONDUCT.md)に従います。
