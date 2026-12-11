@@ -8,7 +8,9 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::core::PCWSTR;
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Gdi::HFONT;
+use windows_sys::Win32::Graphics::Gdi::{
+    GetDC, GetTextExtentPoint32W, ReleaseDC, SelectObject, HFONT,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, BST_UNCHECKED, DATETIMEPICK_CLASSW, DTM_GETSYSTEMTIME, DTM_SETSYSTEMTIME,
@@ -63,6 +65,45 @@ impl Controls {
 
     fn font(&self) -> HFONT {
         self.font.borrow().raw()
+    }
+
+    /// The width of `text` in the dialog font, at 96 DPI and rounded up.
+    pub fn text_width(&self, text: &str) -> i32 {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let mut size = SIZE { cx: 0, cy: 0 };
+        unsafe {
+            let dc = GetDC(self.window);
+            if dc.is_null() {
+                return 0;
+            }
+            let previous = SelectObject(dc, self.font());
+            GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size);
+            SelectObject(dc, previous);
+            ReleaseDC(self.window, dc);
+        }
+        unscale(size.cx, self.dpi())
+    }
+
+    /// Places buttons left to right from `(left, top)`, each as wide as its label needs and
+    /// at least `min_width`, wrapping to a new row past `right`. Returns the bottom edge.
+    pub fn button_row(
+        &self,
+        ids: &[i32],
+        (left, top): (i32, i32),
+        right: i32,
+        min_width: i32,
+    ) -> i32 {
+        let widths: Vec<i32> = ids
+            .iter()
+            .map(|&id| (self.text_width(&self.text(id)) + BUTTON_PADDING).max(min_width))
+            .collect();
+        let spots = flow(&widths, left, right, BUTTON_GAP);
+        for ((&id, &width), &(x, row)) in ids.iter().zip(&widths).zip(&spots) {
+            let y = top + row as i32 * (BUTTON_HEIGHT + BUTTON_GAP);
+            self.place(id, (x, y, width, BUTTON_HEIGHT));
+        }
+        let rows = spots.last().map_or(0, |&(_, row)| row + 1) as i32;
+        top + rows * BUTTON_HEIGHT + (rows - 1).max(0) * BUTTON_GAP
     }
 
     /// Moves and refonts every control for a new DPI, keeping their 96-DPI layout.
@@ -141,11 +182,12 @@ impl Controls {
         control
     }
 
+    /// A single-line edit scrolls sideways; a multi-line one wraps its text instead.
     pub fn edit(&self, id: i32, text: &str, rect: Rect, style: u32) -> HWND {
         self.add(
             WC_EDIT,
             text,
-            WS_TABSTOP | ES_AUTOHSCROLL as u32 | style,
+            WS_TABSTOP | edit_scroll(style) | style,
             WS_EX_CLIENTEDGE,
             id,
             rect,
@@ -309,6 +351,43 @@ fn pixels(rect: Rect, dpi: u32) -> Rect {
         scale(rect.2, dpi),
         scale(rect.3, dpi),
     )
+}
+
+const BUTTON_HEIGHT: i32 = 28;
+const BUTTON_GAP: i32 = 6;
+/// Room around a button label, at 96 DPI.
+const BUTTON_PADDING: i32 = 28;
+
+/// The x and row of each item of `widths`, laid out left to right from `left` with `gap`
+/// between them, starting a new row when an item would pass `right`.
+fn flow(widths: &[i32], left: i32, right: i32, gap: i32) -> Vec<(i32, usize)> {
+    let mut x = left;
+    let mut row = 0;
+    let mut spots = Vec::with_capacity(widths.len());
+    for &width in widths {
+        if x > left && x + width > right {
+            x = left;
+            row += 1;
+        }
+        spots.push((x, row));
+        x += width + gap;
+    }
+    spots
+}
+
+/// Converts a length in pixels at `dpi` back to 96 DPI, rounding up.
+fn unscale(value: i32, dpi: u32) -> i32 {
+    let dpi = dpi.max(96) as i32;
+    (value * 96 + dpi - 1) / dpi
+}
+
+/// Wrapping needs a multi-line edit without `ES_AUTOHSCROLL`.
+fn edit_scroll(style: u32) -> u32 {
+    if style & ES_MULTILINE as u32 != 0 {
+        0
+    } else {
+        ES_AUTOHSCROLL as u32
+    }
 }
 
 /// Records the latest 96-DPI rect of `control`.
@@ -627,6 +706,32 @@ mod tests {
         assert_eq!(form_dpi(Some(0), 144), 144);
         assert_eq!(form_dpi(None, 120), 120);
         assert_eq!(form_dpi(None, 0), 96);
+    }
+
+    #[test]
+    fn pixel_widths_return_to_96_dpi_rounded_up() {
+        assert_eq!(unscale(100, 96), 100);
+        assert_eq!(unscale(150, 144), 100);
+        assert_eq!(unscale(151, 144), 101);
+        assert_eq!(unscale(40, 0), 40);
+    }
+
+    #[test]
+    fn only_single_line_edits_scroll_sideways() {
+        assert_eq!(edit_scroll(0), ES_AUTOHSCROLL as u32);
+        assert_eq!(edit_scroll(ES_MULTILINE as u32 | ES_READONLY as u32), 0);
+    }
+
+    #[test]
+    fn a_row_wraps_only_items_that_do_not_fit() {
+        assert_eq!(flow(&[50, 50], 10, 200, 5), vec![(10, 0), (65, 0)]);
+        assert_eq!(
+            flow(&[80, 80, 80], 10, 200, 5),
+            vec![(10, 0), (95, 0), (10, 1)]
+        );
+        // An item wider than the row still gets a row of its own.
+        assert_eq!(flow(&[300, 20], 10, 200, 5), vec![(10, 0), (10, 1)]);
+        assert!(flow(&[], 10, 200, 5).is_empty());
     }
 
     #[test]

@@ -150,8 +150,13 @@ impl ProjectStatus {
         if changed == 0 {
             version
         } else {
+            let template = if changed == 1 {
+                text.skill_version_change
+            } else {
+                text.skill_version_changes
+            };
             fill(
-                text.skill_version_changes,
+                template,
                 &[("version", &version), ("count", &changed.to_string())],
             )
         }
@@ -839,6 +844,52 @@ mod tests {
         );
     }
 
+    fn status_with_changes(counts: &[usize]) -> ProjectStatus {
+        let copies = counts
+            .iter()
+            .zip(CopyKind::ALL)
+            .map(|(&count, kind)| CopyStatus {
+                kind,
+                agents: vec![Agent::Claude],
+                version: "1.3.0".to_owned(),
+                commit: String::new(),
+                update_available: false,
+                newer_than_package: false,
+                changed: (0..count)
+                    .map(|index| format!("guides/{index}.md"))
+                    .collect(),
+                deleted: Vec::new(),
+            })
+            .collect();
+        ProjectStatus {
+            path: PathBuf::from(r"C:\project"),
+            pinned: false,
+            copies,
+        }
+    }
+
+    #[test]
+    fn version_label_counts_changed_files_in_singular_and_plural() {
+        let en = &crate::text::EN;
+        assert_eq!(status_with_changes(&[0]).version_label(en), "1.3.0");
+        assert_eq!(
+            status_with_changes(&[1]).version_label(en),
+            "1.3.0 (1 file keeps local changes)"
+        );
+        assert_eq!(
+            status_with_changes(&[2]).version_label(en),
+            "1.3.0 (2 files keep local changes)"
+        );
+        assert_eq!(
+            status_with_changes(&[1, 1]).version_label(en),
+            "1.3.0 (2 files keep local changes)"
+        );
+        assert_eq!(
+            status_with_changes(&[1]).version_label(&crate::text::ZH),
+            "1.3.0（1 個檔案保留本地修改）"
+        );
+    }
+
     const V1: [(&str, &str); 4] = [
         ("SKILL.md", "skill v1"),
         ("LICENSE", "license"),
@@ -1029,7 +1080,7 @@ mod tests {
         assert_eq!(after.state(), SkillState::LocalChanges);
         assert_eq!(
             after.version_label(&crate::text::EN),
-            "1.4.0 (1 files keep local changes)"
+            "1.4.0 (1 file keeps local changes)"
         );
     }
 

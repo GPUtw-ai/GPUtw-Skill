@@ -93,7 +93,7 @@ const CONNECTION_COLUMNS: [i32; 4] = [200, 140, 170, 150];
 const REFRESH_TIMER: usize = 1;
 const REFRESH_MS: u32 = 2_000;
 const CHECKED: u32 = WM_APP + 10;
-const WIDTH: i32 = 720;
+const WIDTH: i32 = skill_tab::WIDTH;
 const HIDDEN: Rect = (0, 0, 0, 0);
 /// COLORREF is 0x00BBGGRR.
 const BANNER_RED: u32 = 0x0000_00C0;
@@ -426,10 +426,7 @@ impl Manager {
         }
         ui.place(KEY_LIST, (16, y, inner, 150));
         y += 158;
-        for (index, id) in ACTIONS.into_iter().enumerate() {
-            ui.place(id, (16 + index as i32 * 98, y, 93, 28));
-        }
-        y += 38;
+        y = ui.button_row(&ACTIONS, (16, y), WIDTH - 16, 80) + 10;
         ui.place(CONNECTIONS_LABEL, (16, y, inner, 18));
         y += 22;
         ui.place(CONNECTION_LIST, (16, y, inner, 120));
@@ -539,7 +536,7 @@ impl Manager {
         }
         list::set_column_widths(self.ui.item(KEY_LIST), &self.ui, &KEY_COLUMNS);
         list::set_column_widths(self.ui.item(CONNECTION_LIST), &self.ui, &CONNECTION_COLUMNS);
-        list::set_column_widths(self.ui.item(skill_tab::LIST), &self.ui, &skill_tab::COLUMNS);
+        self.skill.fit_columns(&self.ui);
         unsafe {
             SetWindowPos(
                 self.ui.window,

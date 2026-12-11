@@ -40,16 +40,41 @@ pub(crate) const UPDATE_ALL: i32 = 45;
 pub(crate) const PIN: i32 = 46;
 pub(crate) const OPEN: i32 = 47;
 pub(crate) const CONTROLS: [i32; 8] = [INTRO, NOTE, LIST, INSTALL, UPDATE, UPDATE_ALL, PIN, OPEN];
-/// Project list column widths at 96 DPI, shared with the manager's `rescale`.
-pub(crate) const COLUMNS: [i32; 4] = [300, 150, 140, 94];
+/// Project list column widths at 96 DPI before any row is shown.
+const COLUMNS: [i32; 4] = [300, 170, 200, 94];
+/// Room a list cell needs around its text, at 96 DPI.
+const CELL_PADDING: i32 = 14;
+/// The project column never gets narrower than this to make room for the others.
+const MIN_PROJECT: i32 = 220;
+/// No other column grows wider than this.
+const MAX_OTHER: i32 = 240;
 const BUTTONS: [i32; 5] = [INSTALL, UPDATE, UPDATE_ALL, PIN, OPEN];
-const WIDTH: i32 = 720;
+pub(crate) const WIDTH: i32 = 840;
 const HIDDEN: Rect = (0, 0, 0, 0);
 
 const AGENT_LABEL: i32 = 300;
 const AGENT_ERROR: i32 = 301;
 const AGENT_BOXES: [i32; 3] = [302, 303, 304];
 const AGENT_WIDTH: i32 = 420;
+
+/// Rows the list shows before it needs a vertical scroll bar.
+const VISIBLE_ROWS: usize = 13;
+
+/// The width the columns share: the list, as `layout` places it, less its border and, when
+/// `rows` do not all fit, a vertical scroll bar.
+fn list_width(rows: usize) -> i32 {
+    let scroll_bar = if rows > VISIBLE_ROWS { 20 } else { 0 };
+    WIDTH - 32 - 6 - scroll_bar
+}
+
+/// Column widths for `natural` text widths within `total`: every column but the first keeps
+/// its natural width up to `MAX_OTHER`, and the first takes what is left, at least
+/// `MIN_PROJECT`.
+fn fit(natural: &[i32], total: i32) -> Vec<i32> {
+    let others: Vec<i32> = natural.iter().skip(1).map(|&w| w.min(MAX_OTHER)).collect();
+    let first = (total - others.iter().sum::<i32>()).max(MIN_PROJECT);
+    std::iter::once(first).chain(others).collect()
+}
 
 struct Row {
     path: PathBuf,
@@ -165,10 +190,7 @@ impl SkillTab {
         }
         ui.place(LIST, (16, y, inner, 300));
         y += 308;
-        for (index, id) in BUTTONS.into_iter().enumerate() {
-            ui.place(id, (16 + index as i32 * 136, y, 130, 28));
-        }
-        y + 40
+        ui.button_row(&BUTTONS, (16, y), WIDTH - 16, 100) + 12
     }
 
     pub(crate) fn reload(&mut self, ui: &Controls, dir: &DataDir) {
@@ -188,11 +210,38 @@ impl SkillTab {
             .collect();
         let cells: Vec<Vec<String>> = self.rows.iter().map(|row| row.cells.clone()).collect();
         list::set_rows(ui.item(LIST), &cells);
+        self.fit_columns(ui);
         let index = selected.and_then(|path| self.rows.iter().position(|row| row.path == path));
         if let Some(index) = index {
             list::select(ui.item(LIST), index);
         }
         self.update_buttons(ui);
+    }
+
+    /// Sizes the AI tools, version and status columns to their text and gives the project
+    /// column the rest of the list's width.
+    pub(crate) fn fit_columns(&self, ui: &Controls) {
+        let text = t();
+        let headers = [
+            text.skill_column_project,
+            text.skill_column_agents,
+            text.skill_column_version,
+            text.column_status,
+        ];
+        let natural: Vec<i32> = headers
+            .iter()
+            .enumerate()
+            .map(|(column, header)| {
+                let cells = self.rows.iter().map(|row| row.cells[column].as_str());
+                std::iter::once(*header)
+                    .chain(cells)
+                    .map(|cell| ui.text_width(cell) + CELL_PADDING)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let widths = fit(&natural, list_width(self.rows.len()));
+        list::set_column_widths(ui.item(LIST), ui, &widths);
     }
 
     pub(crate) fn update_buttons(&self, ui: &Controls) {
@@ -497,6 +546,19 @@ mod tests {
     use crate::skill::plan::{Action, Step};
     use crate::text::{fill, t};
     use std::path::PathBuf;
+
+    #[test]
+    fn the_project_column_takes_the_room_the_others_leave() {
+        assert_eq!(
+            super::fit(&[500, 180, 200, 90], 760),
+            vec![290, 180, 200, 90]
+        );
+        // Overlong columns are capped, and the project column keeps its minimum.
+        assert_eq!(
+            super::fit(&[500, 400, 300, 90], 600),
+            vec![super::MIN_PROJECT, super::MAX_OTHER, super::MAX_OTHER, 90]
+        );
+    }
 
     #[test]
     fn kept_files_are_listed_with_their_project() {

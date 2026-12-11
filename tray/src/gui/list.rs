@@ -7,7 +7,7 @@ use windows_sys::Win32::UI::Controls::{
     LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW,
     LVM_DELETEALLITEMS, LVM_GETNEXTITEM, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNWIDTH,
     LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMSTATE, LVM_SETITEMTEXTW, LVNI_SELECTED,
-    LVS_EX_FULLROWSELECT, TCIF_TEXT, TCITEMW, TCM_INSERTITEMW,
+    LVS_EX_FULLROWSELECT, LVS_EX_LABELTIP, TCIF_TEXT, TCITEMW, TCM_INSERTITEMW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
 
@@ -28,8 +28,8 @@ pub fn add_columns(list: HWND, ui: &Controls, titles: &[&str], widths: &[i32]) {
         SendMessageW(
             list,
             LVM_SETEXTENDEDLISTVIEWSTYLE,
-            LVS_EX_FULLROWSELECT as usize,
-            LVS_EX_FULLROWSELECT as LPARAM,
+            (LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP) as usize,
+            (LVS_EX_FULLROWSELECT | LVS_EX_LABELTIP) as LPARAM,
         )
     };
     for (index, (title, width)) in titles.iter().zip(widths).enumerate() {

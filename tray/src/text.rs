@@ -224,6 +224,7 @@ texts! {
     skill_state_pinned: "已釘選", "Pinned";
     skill_state_newer: "比套件新", "Newer than package";
     skill_version_changes: "{version}（{count} 個檔案保留本地修改）", "{version} ({count} files keep local changes)";
+    skill_version_change: "{version}（{count} 個檔案保留本地修改）", "{version} ({count} file keeps local changes)";
     skill_bundle_unavailable: "無法讀取套件內的 Skill：{error}。請確認 skill 資料夾和 gputw-mcp.exe 在同一個資料夾。", "Could not read the packaged Skill: {error}. Make sure the skill folder is next to gputw-mcp.exe.";
     cli_skill_installed: "已把 Skill {version} 安裝到 {dir}（{agents}）。", "Installed Skill {version} in {dir} ({agents}).";
     cli_skill_already: "{dir} 已有 Skill 副本，檔案沒有變更（{agents}）。要更新請執行 gputw-mcp-cli skill update。", "{dir} already has a Skill copy; no files changed ({agents}). Run gputw-mcp-cli skill update to update it.";
