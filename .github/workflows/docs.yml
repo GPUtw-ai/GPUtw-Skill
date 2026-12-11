@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Git ref to build (default: the latest release tag)
+        description: 'Git ref to build (default: the latest release tag)'
         required: false
         default: ''
 
