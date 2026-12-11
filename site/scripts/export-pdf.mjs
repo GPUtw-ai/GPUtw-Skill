@@ -18,6 +18,9 @@ import {
 } from '../.vitepress/pages.mjs'
 
 const DIST = join(SITE_ROOT, '.vitepress', 'dist')
+// A page of text and a few screenshots stays well under this. Raster effects in print
+// (blur, noise, glass) once made every page about 12 MB.
+const MAX_PAGE_PDF_BYTES = 3 * 1024 * 1024
 const VERSION = docsVersion()
 
 const TYPES = {
@@ -143,6 +146,12 @@ try {
         await page.goto(`${origin}${BASE}${locale.prefix}${entry.slug}`, { waitUntil: 'networkidle' })
         await settle(page)
         const bytes = await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true })
+        if (bytes.length > MAX_PAGE_PDF_BYTES) {
+          throw new Error(
+            `${locale.code}/${entry.slug}: the PDF is ${(bytes.length / 1048576).toFixed(1)} MB. ` +
+              'Check the print styles for blur, filters or other effects that print as images.',
+          )
+        }
         const target = join(DIST, pageDownload(locale.code, VERSION, entry.slug, 'pdf'))
         mkdirSync(dirname(target), { recursive: true })
         writeFileSync(target, bytes)
