@@ -13,6 +13,6 @@ while IFS= read -r f; do
       echo "FAIL: $f -> $target (missing)"; fail=1
     fi
   done < <(grep -oE '\]\(([^)]+)\)' "$f" | sed -E 's/^\]\((.*)\)$/\1/')
-done < <(git ls-files '*.md')
+done < <(git ls-files '*.md' ':!:windows/site/**')  # windows/site: VitePress (extensionless links), built and checked by its own docs workflow
 [ $fail -eq 0 ] && echo "OK: all relative links in tracked files resolve"
 exit $fail

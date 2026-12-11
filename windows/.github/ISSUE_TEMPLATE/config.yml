@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GPUtw platform or official MCP server
+    url: https://github.com/GPUtw-ai/GPUtw-Skill
+    about: This launcher is unofficial. Report problems with the GPUtw platform, its API or the official MCP server to GPUtw.
+  - name: Security vulnerability
+    url: https://github.com/CXPhoenix/gputw-mcp-windows/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Documentation
+    url: https://cxphoenix.github.io/gputw-mcp-windows/
+    about: Setup, API keys, the Skill installer and the command line.

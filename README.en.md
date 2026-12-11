@@ -35,6 +35,10 @@ claude mcp add gputw -s user -e GPUTW_API_KEY=gputw_live_xxx -- npx -y @gputw/mc
 
 Codex CLI, Gemini CLI, Cursor, GitHub Copilot, Claude.ai upload: see [`SETUP.en.md`](./SETUP.en.md).
 
+## Windows launcher
+
+[`windows/`](./windows/README.md): a portable Windows launcher for the MCP server (Rust) that bundles the official server and Node.js. Its notification-area icon shows the status, stops the server, manages API keys (kept in Windows Credential Manager) and installs the Skill. Full guide: <https://cxphoenix.github.io/gputw-mcp-windows/>
+
 ## Update
 
 | Installed via | Update |
@@ -73,6 +77,10 @@ Ask the assistant: "What prefix does a GPUtw API key have?" The answer **`gputw_
 - GPUtw documentation: <https://gputw.ai/en/docs>
 - Sovereign Models API: <https://gputw.ai/en/docs/model-api>
 - Service status: <https://gputw.ai/en/status>
+
+## Acknowledgements
+
+- **CXPh03n1x (FHSH)** built the Windows MCP launcher ([`windows/`](./windows/README.md), original project [CXPhoenix/gputw-mcp-windows](https://github.com/CXPhoenix/gputw-mcp-windows)): the tray app, the key manager and four-language documentation. Thank you for what you have given the GPUtw community!
 
 ## License
 
