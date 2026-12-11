@@ -28,3 +28,30 @@ jobs:
         run: cargo +1.91.0 test --locked --manifest-path tray/Cargo.toml
       - name: Run Clippy
         run: cargo +1.91.0 clippy --locked --manifest-path tray/Cargo.toml --all-targets -- -D warnings
+
+  docs-site:
+    name: Documentation site build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install dependencies
+        working-directory: site
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      # Fails on dead links, locales with different pages, or a page that cannot be exported.
+      - name: Build site, Markdown and PDF
+        working-directory: site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run build

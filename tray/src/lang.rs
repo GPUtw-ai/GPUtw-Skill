@@ -40,9 +40,29 @@ pub fn content_lang_for(langid: u16) -> ContentLang {
     }
 }
 
+/// Forces the interface language for screenshots and tests: `en` or `zh-TW`.
+/// It takes effect only inside an isolated test group (`GPUTW_MCP_INSTANCE`), so it is
+/// not a setting for everyday use.
+pub const OVERRIDE_VARIABLE: &str = "GPUTW_MCP_UI_LANG";
+
+/// The language ID that `GPUTW_MCP_UI_LANG` asks for, when a test group is active.
+pub fn override_langid(instance: Option<&str>, value: Option<&str>) -> Option<u16> {
+    instance?;
+    match value? {
+        "en" => Some(0x0409),
+        "zh-TW" => Some(0x0404),
+        _ => None,
+    }
+}
+
 fn langid() -> u16 {
     static LANGID: OnceLock<u16> = OnceLock::new();
-    *LANGID.get_or_init(|| unsafe { GetUserDefaultUILanguage() })
+    *LANGID.get_or_init(|| {
+        let instance = crate::instance::current().ok().flatten();
+        let value = std::env::var(OVERRIDE_VARIABLE).ok();
+        override_langid(instance.as_deref(), value.as_deref())
+            .unwrap_or_else(|| unsafe { GetUserDefaultUILanguage() })
+    })
 }
 
 pub fn ui_lang() -> Lang {
@@ -97,6 +117,19 @@ mod tests {
         for langid in [0x0804, 0x1004, 0x0004, 0x0409, 0x0411, 0x0412] {
             assert_eq!(ui_lang_for(langid), Lang::English, "{langid:#06x}");
         }
+    }
+
+    #[test]
+    fn override_needs_a_test_group() {
+        assert_eq!(override_langid(None, Some("zh-TW")), None);
+        assert_eq!(override_langid(Some("shots"), None), None);
+        assert_eq!(override_langid(Some("shots"), Some("ja")), None);
+        assert_eq!(override_langid(Some("shots"), Some("en")), Some(0x0409));
+        assert_eq!(override_langid(Some("shots"), Some("zh-TW")), Some(0x0404));
+        assert_eq!(
+            ui_lang_for(override_langid(Some("shots"), Some("zh-TW")).unwrap()),
+            Lang::TraditionalChinese
+        );
     }
 
     #[test]

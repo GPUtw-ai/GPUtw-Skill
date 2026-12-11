@@ -1,0 +1,9 @@
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+# Generated from GitHub Releases at build time (docs/adr/0004).
+/changelog.md
+/zh-TW/changelog.md
+/ja/changelog.md
+/ko/changelog.md
+/public/og-banner.png
