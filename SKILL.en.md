@@ -2,7 +2,7 @@
 
 # GPUtw API Integration Assistant
 
-> **V1.4.1** ｜ English reading copy of [`SKILL.md`](./SKILL.md). Skill loaders read `SKILL.md`; if the two ever differ, `SKILL.md` wins. The guides under `guides/` are written in Traditional Chinese.
+> **V1.4.2** ｜ English reading copy of [`SKILL.md`](./SKILL.md). Skill loaders read `SKILL.md`; if the two ever differ, `SKILL.md` wins. The guides under `guides/` are written in Traditional Chinese.
 
 > 📌 **OpenAI Codex CLI**: start from [`AGENTS.md`](./AGENTS.md). **Google Gemini CLI**: start from [`GEMINI.md`](./GEMINI.md). Installation: [`SETUP.en.md`](./SETUP.en.md).
 
@@ -253,7 +253,7 @@ User-Agent: my-automation/1.0                          (required)
 | Server-side downloads | ≤ 3 at once per user (`429`) |
 | Rate limits (per 5 minutes) | deploy and configure 1200, `exec` 6000, stop/delete 1200 (separate buckets), image validation 600, vault changes 3000, chunk PUT 20000 (see guides/10) |
 | Auto-stop | `autoStopAt` / `autoStopHours` 10 minutes to 30 days ahead; only on `RUNNING` / `DEPLOYING`; deadline = stop |
-| Bulk delete | `delete-stopped` ≤ 100 per call, only `STOPPED` / `FAILED` |
+| Bulk delete | `delete-stopped` ≤ 100 per call, only `STOPPED` / `FAILED`; body must be `instanceIds` or `{ "all": true }` (`{}` → `400`) |
 | Custom images | Ready = TCP connect to `webUiPort` (22 without a web UI); not ready ~15 minutes after the container starts → `FAILED`; pulls get a longer, billed window |
 | Units | `rentableStorageGb`, `diskSizeGb` and Vault `*Gb` are GiB (2³⁰) |
 | Sovereign Models API | Video 1–15 s (768p ≤ 12, 2K ≤ 10), kept 24 hours; speech-to-text ≤ 25 MB / 30 minutes; text-to-speech ≤ 2,000 characters; account limits on the dashboard |

@@ -286,8 +286,37 @@ describe('1.2 instance tools', () => {
   it('deletes stopped instances and reports what was skipped', async () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/instances/delete-stopped', method: 'POST', data: { deleted: ['a'], skipped: [{ id: 'b', reason: 'NOT_STOPPED' }] } }]);
     const { client } = await connect({ fetchImpl });
-    expect(textOf(await client.callTool({ name: 'delete-stopped-instances', arguments: {} }))).toContain('Deleted 1; skipped 1');
-    expect(JSON.parse(calls[0]!.body!)).toEqual({});
+    expect(textOf(await client.callTool({ name: 'delete-stopped-instances', arguments: { all: true } }))).toContain('Deleted 1; skipped 1');
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ all: true });
+  });
+
+  it('delete-stopped-instances sends only the given ids', async () => {
+    const { fetchImpl, calls } = stubFetch([{ match: '/instances/delete-stopped', method: 'POST', data: { deleted: [IID], skipped: [] } }]);
+    const { client } = await connect({ fetchImpl });
+    expect(textOf(await client.callTool({ name: 'delete-stopped-instances', arguments: { instanceIds: [IID] } }))).toContain('Deleted 1; skipped 0');
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ instanceIds: [IID] });
+  });
+
+  it('delete-stopped-instances sends nothing without instanceIds or all: true', async () => {
+    const { fetchImpl, calls } = stubFetch([{ match: '/', data: {} }]);
+    const { client } = await connect({ fetchImpl });
+    for (const args of [{}, { all: false }]) {
+      const res = await client.callTool({ name: 'delete-stopped-instances', arguments: args });
+      expect(isError(res)).toBe(true);
+      expect(textOf(res)).toContain('instanceIds or set all: true');
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  it('delete-stopped-instances refuses instanceIds together with all: true', async () => {
+    const { fetchImpl, calls } = stubFetch([{ match: '/', data: {} }]);
+    const { client } = await connect({ fetchImpl });
+    const res = await client.callTool({ name: 'delete-stopped-instances', arguments: { instanceIds: [IID], all: true } });
+    expect(isError(res)).toBe(true);
+    expect(textOf(res)).toContain('not both');
+    expect(calls).toHaveLength(0);
   });
 
   it('keeps fastVault on machines and the new instance fields', async () => {

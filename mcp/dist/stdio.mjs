@@ -22322,17 +22322,33 @@ function registerInstanceTools(server, rt) {
     "delete-stopped-instances",
     {
       title: "Delete stopped and failed instances",
-      description: "Permanently delete STOPPED and FAILED instances in one call (at most 100, oldest first), or only the instanceIds given. Requires instances:manage. RUNNING and DEPLOYING instances are never touched - they come back in skipped with reason NOT_STOPPED. Stopped instances still count toward the instance limit, so this frees room. /vault is unaffected. Confirm first.",
-      inputSchema: { instanceIds: external_exports.array(instanceIdSchema()).max(100).optional() },
+      description: "Permanently delete STOPPED and FAILED instances. Give EITHER instanceIds (1-100 ids) to delete just those, OR all=true to delete every STOPPED/FAILED instance (at most 100, oldest first); one of the two is required, and they cannot be combined. Requires instances:manage. RUNNING and DEPLOYING instances are never touched - they come back in skipped with reason NOT_STOPPED. Stopped instances still count toward the instance limit, so this frees room. /vault is unaffected. Confirm first.",
+      inputSchema: {
+        instanceIds: external_exports.array(instanceIdSchema()).min(1).max(100).optional(),
+        all: external_exports.boolean().optional().describe(
+          "Set true to delete every STOPPED/FAILED instance (max 100, oldest first) \u2014 required when instanceIds is omitted"
+        )
+      },
       annotations: DESTRUCTIVE
     },
-    async ({ instanceIds }) => guard(async () => {
-      const d = await rt.client.request(
-        "/instances/delete-stopped",
-        { method: "POST", body: instanceIds ? { instanceIds } : {} }
-      );
-      return ok(d, `Deleted ${d.deleted?.length ?? 0}; skipped ${d.skipped?.length ?? 0}.`);
-    })
+    async ({ instanceIds, all }) => {
+      const hasIds = Array.isArray(instanceIds) && instanceIds.length > 0;
+      if (hasIds && all === true) {
+        return fail("Give either instanceIds or all: true, not both. Nothing was deleted.");
+      }
+      if (!hasIds && all !== true) {
+        return fail(
+          "Give instanceIds or set all: true. all: true deletes every STOPPED/FAILED instance (max 100, oldest first). Nothing was deleted."
+        );
+      }
+      return guard(async () => {
+        const d = await rt.client.request(
+          "/instances/delete-stopped",
+          { method: "POST", body: hasIds ? { instanceIds } : { all: true } }
+        );
+        return ok(d, `Deleted ${d.deleted?.length ?? 0}; skipped ${d.skipped?.length ?? 0}.`);
+      });
+    }
   );
   server.registerTool(
     "restart-container",
@@ -22842,7 +22858,7 @@ function registerTools(server, rt) {
 }
 
 // src/server.ts
-var VERSION = "1.4.1";
+var VERSION = "1.4.2";
 var USER_AGENT = `gputw-mcp/${VERSION}`;
 function buildServer(opts = {}) {
   const client = new GputwClient({

@@ -2,7 +2,7 @@
 
 # GPUtw Skill: rent GPUs in Taiwan from your AI coding agent
 
-> **V1.4.1** ｜ Official Agent Skill and MCP server for [GPUtw](https://gputw.ai/en?utm_source=github&utm_medium=readme&utm_campaign=launch) ｜ MIT licensed
+> **V1.4.2** ｜ Official Agent Skill and MCP server for [GPUtw](https://gputw.ai/en?utm_source=github&utm_medium=readme&utm_campaign=launch) ｜ MIT licensed
 
 Tell Claude Code, Codex CLI, Cursor, GitHub Copilot or Gemini CLI what you want in plain language, and it will open a GPU on GPUtw, wait until it is `RUNNING`, run your work, move models into persistent storage (`/vault`), and remember to shut it down. It can also call the GPUtw Sovereign Models API (chat, MiniMax H3 video, Taiwanese Mandarin speech) or rent GPUs in overseas data centers.
 
@@ -45,7 +45,7 @@ Codex CLI, Gemini CLI, Cursor, GitHub Copilot, Claude.ai upload: see [`SETUP.en.
 |---|---|
 | Claude Code plugin | `/plugin marketplace update gputw`, then `/plugin` → **Installed** → `gputw` → **Update now**, then `/reload-plugins` |
 | Manual clone | `git -C <folder> pull`, then start a new session |
-| npm (`npx … @latest`) | Restart the client; to pin a version use `@gputw/mcp-server@1.4.1` |
+| npm (`npx … @latest`) | Restart the client; to pin a version use `@gputw/mcp-server@1.4.2` |
 
 Plugins do not auto-update by default; turn it on under `/plugin` → **Marketplaces** → `gputw` → **Enable auto-update**. Release notes: [`CHANGELOG.md`](./CHANGELOG.md) (Traditional Chinese).
 

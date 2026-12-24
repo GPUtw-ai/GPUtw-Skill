@@ -9,7 +9,7 @@ description: >
   使用時機：使用者提到 GPUtw、gputw.ai、在台灣租 GPU（rent a GPU in Taiwan）、/vault、gputw_live_ 或 gtv_live_ 金鑰、主權模型 API。
 license: MIT
 metadata:
-  version: "1.4.1"
+  version: "1.4.2"
   homepage: https://github.com/GPUtw-ai/GPUtw-Skill
   platforms: [claude-code, codex-cli, cursor, github-copilot, gemini-cli]
 ---
@@ -267,7 +267,7 @@ User-Agent: my-automation/1.0                          (required)
 | 伺服器端下載 | 每使用者同時 ≤ 3（`429`） |
 | 速率限制（每 5 分鐘） | 部署與設定 1200、`exec` 6000、停止／刪除 1200（各自獨立）、映像驗證 600、vault 變更 3000、分段 PUT 20000（見 guides/10） |
 | 自動停止 | `autoStopAt` / `autoStopHours` 在 10 分鐘後到 30 天內；只能設在 `RUNNING` / `DEPLOYING`；時間到 = 停止 |
-| 批次刪除 | `delete-stopped` 一次 ≤ 100 台，只刪 `STOPPED` / `FAILED` |
+| 批次刪除 | `delete-stopped` 一次 ≤ 100 台，只刪 `STOPPED` / `FAILED`；body 必須是 `instanceIds` 或 `{ "all": true }`（`{}` → `400`） |
 | 自訂映像 | 就緒 = TCP 連上 `webUiPort`（無 Web UI 時 22）；容器啟動後 ~15 分鐘內未就緒 → `FAILED`；拉取另有較長時窗且計費 |
 | 容量單位 | `rentableStorageGb`、`diskSizeGb`、Vault `*Gb` 皆為 GiB（2³⁰） |
 | 主權模型 API | 影片 1–15 秒（768p ≤ 12、2K ≤ 10）、保留 24 小時；語音辨識 ≤ 25 MB / 30 分鐘；語音合成 ≤ 2,000 字；帳號限制見控制台 |

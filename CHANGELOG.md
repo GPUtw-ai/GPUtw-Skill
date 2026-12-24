@@ -138,3 +138,12 @@ MCP 伺服器 **1.2.0**（`@gputw/mcp-server`）：跟上 1.2.0 文件收錄的 
 - 查詢字串一律用 `URLSearchParams` 組（`list-vault`、`list-available-nodes`、`get-instance-logs` / `events` / `metrics`、`get-overseas-quote`）
 - 新增 `mcp/tests/paths.test.ts`（`../x?`、`..`、`.`、`a/b`、`a#b`、`a?b`、`%2e%2e/x`、空字串、超長字串等，並確認格式不符時沒有任何網路請求）
 
+
+## V1.4.2 — 2026-12-25
+
+**`delete-stopped-instances` 必須明確指定範圍，與 API 一致**：GPUtw API 的 `POST /instances/delete-stopped` 現在只接受非空的 `instanceIds`（UUID，最多 100 個）或 `{ "all": true }`，空的 `{}` 會回 `400`，避免一次誤刪全部已停止的機器。
+
+- MCP 工具 `delete-stopped-instances` 新增 `all` 參數：`all: true` 刪除所有 `STOPPED` / `FAILED`（一次最多 100 台，由舊到新），送出 `{ "all": true }`；給 `instanceIds` 時只送那些 id
+- `instanceIds` 與 `all` 都沒給（或 `all: false`）時工具直接回錯「give instanceIds or set all: true」，**不送出任何請求**；兩者同時給也回錯；`instanceIds` 不可為空陣列
+- 1.4.1 以前的版本不帶參數呼叫此工具會送出 `{}`，在新版 API 上會得到 `400`，請更新
+- 文件：`guides/03`、`references/endpoints.md`、`SKILL.md` 快速參考改為 `{ "all": true }` / `instanceIds` 二擇一
