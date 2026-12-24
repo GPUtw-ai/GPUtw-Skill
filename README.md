@@ -68,7 +68,7 @@ Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai 上傳：見 [`SETU
 
 - 本套件只包含公開 API 契約與 GPUtw 官方文件的內容。
 - 助理被要求只從環境變數讀金鑰、只放在 `Authorization` header、不記錄；`instances:exec` 只給專用金鑰。
-- MCP 伺服器 1.4.1 起，工具參數中的 id 一律先比對格式（執行個體 id 必須是 UUID），組成 API 路徑時每段都經過編碼，並拒絕 `.` / `..`；舊版可被惡意 id（例如 `../other-route?x=`）導向其他 API 端點（CWE-22），請更新到 1.4.1 以上。
+- MCP 伺服器 1.4.1 起，工具參數中的 id 一律先比對格式（執行個體 id 必須是 UUID），組成 API 路徑時每段都經過編碼，並拒絕 `.` / `..`；舊版可被惡意 id（例如 `../other-route?x=`）導向其他 API 端點（CWE-22），請更新到 1.4.1 以上（目前最新為 1.4.2；npm 安裝用 `npx -y @gputw/mcp-server@latest`，固定版本者請改成 `@1.4.2`）。
 - 回報問題請用 GitHub Issues，**不要在 issue 中貼上 API 金鑰**。
 
 ## 文件

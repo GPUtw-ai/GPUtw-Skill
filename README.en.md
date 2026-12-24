@@ -70,7 +70,7 @@ Ask the assistant: "What prefix does a GPUtw API key have?" The answer **`gputw_
 
 - This package contains only the public API contract and GPUtw's official documentation.
 - The assistant is told to read keys only from environment variables, send them only in the `Authorization` header, and never log them; `instances:exec` goes only to dedicated keys.
-- Since MCP server 1.4.1, every id argument is checked against a strict pattern (instance ids must be UUIDs) and every API path segment is percent-encoded, with `.` / `..` refused. Older versions could be steered to other API endpoints by a crafted id such as `../other-route?x=` (CWE-22); update to 1.4.1 or later.
+- Since MCP server 1.4.1, every id argument is checked against a strict pattern (instance ids must be UUIDs) and every API path segment is percent-encoded, with `.` / `..` refused. Older versions could be steered to other API endpoints by a crafted id such as `../other-route?x=` (CWE-22); update to 1.4.1 or later (1.4.2 is current; npm installs use `npx -y @gputw/mcp-server@latest`, and pinned installs should move to `@1.4.2`).
 - Report problems in GitHub Issues, and **never paste an API key into an issue**.
 
 ## Docs

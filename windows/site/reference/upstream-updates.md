@@ -12,10 +12,10 @@ The notification-area menu also has **Check upstream updates** and **Upstream re
 
 ## Update the bundled release {#update-the-bundled-release}
 
-1. Review the [official GitHub release notes](https://github.com/GPUtw-ai/GPUtw-Skill/releases) and pick the exact tag and npm version to bundle. Preview that pair from the source checkout. The following example uses the existing `v1.3.0` and `1.2.0` pins.
+1. Review the [official GitHub release notes](https://github.com/GPUtw-ai/GPUtw-Skill/releases) and pick the exact tag and npm version to bundle. Preview that pair from the source checkout. The following example uses the existing `v1.4.2` and `1.4.2` pins.
 
    ```powershell
-   .\update-upstream.ps1 -RepoTag v1.3.0 -McpVersion 1.2.0
+   .\update-upstream.ps1 -RepoTag v1.4.2 -McpVersion 1.4.2
    ```
 
 2. Open the generated `candidate-upstream.json` and `bundle-imports.txt` in the printed preview folder. Review the source commits, standalone bundle imports, and embedded dependency notices before applying the candidate.
