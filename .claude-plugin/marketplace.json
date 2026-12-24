@@ -1,7 +1,7 @@
 {
   "name": "gputw",
   "description": "GPUtw（gputw.ai）GPU 雲端的官方 Skill 與 MCP 伺服器。",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "owner": {
     "name": "Luke Lin",
     "url": "https://github.com/luke2023"

@@ -127,3 +127,14 @@ MCP 伺服器 **1.2.0**（`@gputw/mcp-server`）：跟上 1.2.0 文件收錄的 
 - 免安裝 Rust 啟動器，內含官方 MCP 伺服器與 Node.js；通知區域圖示、API 金鑰管理（Windows 認證管理員）、Skill 安裝、上游版本提醒
 - 說明文件改為「已納入官方 Skill」，問題與資安回報改到本儲存庫
 - CI：連結檢查略過 `windows/site/`（VitePress 無副檔名連結，由其文件工作流程自行檢查）
+
+## V1.4.1 — 2026-12-24
+
+**資安修正（MCP 伺服器 1.4.1）**：工具參數中的 id 會被放進 API 路徑卻沒有檢查或編碼（CWE-22，用戶端路徑穿越）。`fetch` 會解析 `../`，`?` / `#` 會截掉後面的路徑，所以像 `{"instanceId":"../other-route?x="}` 這樣的值會讓工具帶著使用者的 API 金鑰呼叫別的端點並回傳結果；在提示注入下，標為唯讀的工具可以讀到其他 GET 端點，POST / PATCH / PUT 工具可以打到非預期的端點，繞過客戶端依工具設定的允許清單。此問題由社群回報，並已公開。所有 1.4.0 以前的版本都受影響，請更新。
+
+- 受影響工具：`get-instance-status`、`get-instance-resources`、`get-instance-logs`、`get-instance-events`、`get-instance-metrics`、`restart-instance`、`set-instance-auto-stop`、`rename-instance`、`restart-container`、`switch-instance-image`、`exec-in-instance`，以及主權模型工具 `get-video`、`download-video`、`cancel-video`（原本只做 `encodeURIComponent`，擋不住 `..`）
+- 輸入格式：`instanceId`（含 `stop-instance`、`delete-instance`、`delete-stopped-instances` 的 `instanceIds`）必須是 UUID；影片 id 必須是 `vid_` 加英數字。格式不符時工具直接回錯，**不送出任何請求**
+- 路徑組裝：新增 `mcp/src/paths.ts`，所有路徑都經 `apiPath()` 逐段 `encodeURIComponent`，並拒絕空段、`.`、`..`；兩個 HTTP 客戶端送出前再檢查一次（含 `%2e` 寫法）
+- 查詢字串一律用 `URLSearchParams` 組（`list-vault`、`list-available-nodes`、`get-instance-logs` / `events` / `metrics`、`get-overseas-quote`）
+- 新增 `mcp/tests/paths.test.ts`（`../x?`、`..`、`.`、`a/b`、`a#b`、`a?b`、`%2e%2e/x`、空字串、超長字串等，並確認格式不符時沒有任何網路請求）
+

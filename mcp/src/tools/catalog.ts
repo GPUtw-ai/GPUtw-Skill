@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { projectGpu, projectNode, projectTemplate } from '../project.js';
 import { READ_ONLY, guard, ok, type ToolRuntime } from './runtime.js';
+import { withQuery } from '../paths.js';
 
 export function registerCatalogTools(server: McpServer, rt: ToolRuntime): void {
   server.registerTool(
@@ -43,7 +44,7 @@ export function registerCatalogTools(server: McpServer, rt: ToolRuntime): void {
     async ({ catalogId }) =>
       guard(async () => {
         const nodes = await rt.client.request<unknown[]>(
-          `/nodes/available?catalogId=${encodeURIComponent(catalogId)}`
+          withQuery('/nodes/available', { catalogId })
         );
         if (nodes.length === 0) {
           return ok(

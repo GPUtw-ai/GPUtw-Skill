@@ -21535,6 +21535,47 @@ function truncate(s, n) {
   return s.length <= n ? s : `${s.slice(0, n)}\u2026 (truncated)`;
 }
 
+// src/paths.ts
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+var VIDEO_ID_RE = /^vid_[A-Za-z0-9]{1,128}$/;
+function instanceIdSchema() {
+  return external_exports.string().regex(UUID_RE, "instanceId must be an instance UUID as returned by list-instances").describe("Instance id (UUID) from list-instances or create-instance");
+}
+function videoIdSchema() {
+  return external_exports.string().regex(VIDEO_ID_RE, "id must be a video job id (vid_\u2026) as returned by create-video").describe("vid_\u2026 id from create-video");
+}
+var UnsafePathSegmentError = class extends Error {
+  constructor(segment) {
+    super(`Refused to build an API path from the value ${JSON.stringify(segment.slice(0, 80))}. Nothing was sent.`);
+    this.name = "UnsafePathSegmentError";
+  }
+};
+function apiPath(...segments) {
+  if (segments.length === 0) throw new UnsafePathSegmentError("");
+  return "/" + segments.map((seg) => {
+    const s = String(seg);
+    if (s === "" || s === "." || s === "..") throw new UnsafePathSegmentError(s);
+    return encodeURIComponent(s);
+  }).join("/");
+}
+function withQuery(path, params) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== void 0) q.set(k, String(v));
+  }
+  const qs = q.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+function assertSafePath(path) {
+  const q = path.indexOf("?");
+  const p = q === -1 ? path : path.slice(0, q);
+  if (!p.startsWith("/") || path.includes("#") || p.includes("\\")) throw new UnsafePathSegmentError(path);
+  for (const seg of p.slice(1).split("/")) {
+    const dots = seg.replace(/%2e/gi, ".");
+    if (seg === "" || dots === "." || dots === "..") throw new UnsafePathSegmentError(path);
+  }
+}
+
 // src/client.ts
 var DEFAULT_API_BASE = "https://api.gputw.ai/api";
 var DEFAULT_TRANSFER_BASE = "https://upload.gputw.ai";
@@ -21575,6 +21616,7 @@ var GputwClient = class {
   }
   async request(path, opts = {}) {
     const { method = "GET", body, raw, base, auth = true, timeoutMs = 6e4 } = opts;
+    assertSafePath(path);
     if (auth && !this.apiKey) {
       throw new GputwApiError(401, "GPUTW_API_KEY is not set for this server", true);
     }
@@ -21850,6 +21892,7 @@ var ModelClient = class {
   }
   /** Raw response for a successful call; throws ModelApiError otherwise. */
   async raw(path, req = {}) {
+    assertSafePath(path);
     const headers = {
       "User-Agent": this.userAgent,
       Authorization: `Bearer ${this.apiKey}`
@@ -21925,6 +21968,7 @@ async function guard(fn) {
   } catch (err) {
     if (err instanceof GputwApiError) return fail(err.toAgentMessage());
     if (err instanceof ModelApiError) return fail(err.toAgentMessage());
+    if (err instanceof UnsafePathSegmentError) return fail(err.message);
     return fail(`Unexpected error: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
@@ -21953,7 +21997,7 @@ function registerCatalogTools(server, rt) {
     },
     async ({ catalogId }) => guard(async () => {
       const nodes = await rt.client.request(
-        `/nodes/available?catalogId=${encodeURIComponent(catalogId)}`
+        withQuery("/nodes/available", { catalogId })
       );
       if (nodes.length === 0) {
         return ok(
@@ -22035,22 +22079,22 @@ function registerInstanceTools(server, rt) {
     {
       title: "Get instance status",
       description: "Small, cheap status read built for polling - use this (not list-instances) while waiting for a machine to come up, about every 5 seconds with an overall timeout. Three terminal outcomes: RUNNING (success), FAILED (read get-instance-logs with previous=true), INSUFFICIENT_FUNDS (the user must top up). deployPhase (DEPLOYING only) walks SCHEDULING -> PREPARING -> STARTING -> RUNNING; PULLING_IMAGE means a pull failed and is retrying; CONFIG_ERROR / START_FAILED / CRASH_LOOP mean read the logs. A normal large image pull shows as PREPARING for minutes. A status that disagrees with podPhase means something is wrong.",
-      inputSchema: { instanceId: external_exports.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: READ_ONLY
     },
-    async ({ instanceId }) => guard(async () => ok(await rt.client.request(`/instances/${instanceId}/status`)))
+    async ({ instanceId }) => guard(async () => ok(await rt.client.request(apiPath("instances", instanceId, "status"))))
   );
   server.registerTool(
     "get-instance-resources",
     {
       title: "Get instance resources and usage",
       description: "Allocation, live utilisation and burn rate in one call. Percentages are against the instance's own allocation, not the host. CRITICAL: check `usage.source` first - `prometheus` or `fallback` mean the numbers are real; `none` means there is NO telemetry and every metric is null. A null metric is not zero, so never conclude \"idle\" from it. Machines without GPU telemetry report null gpuPct/vramUsedMib while CPU and RAM still work. Memory: ramBytes is the container working set (includes file cache it read); ramProgramBytes is programs only - use it to judge OOM risk. unifiedMemory=true (DGX Spark) means GPU and CPU share one pool and vramUsedMib is the sum of this instance's own GPU allocations. allocated.shmSizeGb is the current /dev/shm size, allocated.shmBaseGb the user's own setting.",
-      inputSchema: { instanceId: external_exports.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: READ_ONLY
     },
     async ({ instanceId }) => guard(async () => {
       const d = await rt.client.request(
-        `/instances/${instanceId}/resources`
+        apiPath("instances", instanceId, "resources")
       );
       const source = d["usage"]?.["source"];
       const note = source === "none" ? 'No telemetry for this instance (usage.source is "none"): every metric is null, which is NOT the same as idle.' : void 0;
@@ -22063,19 +22107,15 @@ function registerInstanceTools(server, rt) {
       title: "Get instance logs",
       description: "Tail of the container log. Set previous=true to read the container that ran BEFORE the current one - on a crash loop that is the only place the real error appears. tail is capped at 2000 lines and the response at 48 KiB. Infrastructure identifiers are replaced with placeholders (worker-node, [internal-ip]) before the log leaves the server.",
       inputSchema: {
-        instanceId: external_exports.string(),
+        instanceId: instanceIdSchema(),
         tail: external_exports.number().int().min(1).max(2e3).optional().describe("Lines to return (default 200)"),
         previous: external_exports.boolean().optional().describe("Read the previous container - use this on a crash loop")
       },
       annotations: READ_ONLY
     },
     async ({ instanceId, tail, previous }) => guard(async () => {
-      const q = new URLSearchParams();
-      if (tail !== void 0) q.set("tail", String(tail));
-      if (previous) q.set("previous", "1");
-      const qs = q.toString();
       const d = await rt.client.request(
-        `/instances/${instanceId}/logs${qs ? `?${qs}` : ""}`
+        withQuery(apiPath("instances", instanceId, "logs"), { tail, previous: previous ? "1" : void 0 })
       );
       const log = d["log"];
       if (!log) return ok(d, "No log available (the container may not exist yet).");
@@ -22087,13 +22127,13 @@ function registerInstanceTools(server, rt) {
     {
       title: "Get instance events",
       description: "Structured scheduling/startup events for the current container (type, reason, message, count, lastSeen). First stop when a deploy is stuck or FAILED, before reading logs. Events never carry over from a previous container, so an empty list with podExists=false means no container exists yet.",
-      inputSchema: { instanceId: external_exports.string(), limit: external_exports.number().int().min(1).max(100).optional() },
+      inputSchema: { instanceId: instanceIdSchema(), limit: external_exports.number().int().min(1).max(100).optional() },
       annotations: READ_ONLY
     },
     async ({ instanceId, limit }) => guard(
       async () => ok(
         await rt.client.request(
-          `/instances/${instanceId}/events${limit ? `?limit=${limit}` : ""}`
+          withQuery(apiPath("instances", instanceId, "events"), { limit: limit || void 0 })
         )
       )
     )
@@ -22160,7 +22200,7 @@ function registerInstanceTools(server, rt) {
     {
       title: "Stop instance",
       description: "Stop an instance and end compute billing, keeping the record and its settings so it can be restarted. Requires instances:manage. The container is removed and /workspace is DELETED - only /vault survives, so anything the user needs must already be in /vault. Confirm first.",
-      inputSchema: { instanceId: external_exports.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: DESTRUCTIVE
     },
     async ({ instanceId }) => guard(async () => {
@@ -22176,7 +22216,7 @@ function registerInstanceTools(server, rt) {
     {
       title: "Delete instance",
       description: "Terminate and remove an instance permanently, including its record. Requires instances:manage. /workspace is destroyed (as it is on stop) - anything the user needs must already be in /vault, which is unaffected. Prefer stop-instance only to keep the record for a restart. Confirm first.",
-      inputSchema: { instanceId: external_exports.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: DESTRUCTIVE
     },
     async ({ instanceId }) => guard(async () => {
@@ -22193,7 +22233,7 @@ function registerInstanceTools(server, rt) {
       title: "Restart instance",
       description: 'Restart a STOPPED or FAILED instance. mode="same" reuses the original machine; mode="alternative" needs a nodeId (overseas: a region instead) and creates a NEW instance on another machine. Requires instances:manage. Custom-image instances need a template or the image supplied again, because their registry credentials were cleared on stop.',
       inputSchema: {
-        instanceId: external_exports.string(),
+        instanceId: instanceIdSchema(),
         mode: external_exports.enum(["same", "alternative"]),
         nodeId: external_exports.string().optional().describe('Taiwan: required when mode is "alternative"'),
         region: external_exports.enum(["EUROPE", "NORTH_AMERICA", "ASIA", "OCEANIA"]).optional().describe('Overseas: region for mode "alternative"'),
@@ -22209,7 +22249,7 @@ function registerInstanceTools(server, rt) {
       if (body.mode === "alternative" && !body.nodeId && !body.region) {
         return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes (overseas: a region). Nothing was restarted.');
       }
-      const d = await rt.client.request(`/instances/${instanceId}/restart`, {
+      const d = await rt.client.request(apiPath("instances", instanceId, "restart"), {
         method: "POST",
         body
       });
@@ -22222,7 +22262,7 @@ function registerInstanceTools(server, rt) {
       title: "Set, extend or cancel the auto-stop timer",
       description: "Server-side timer that STOPS a RUNNING or DEPLOYING instance at a set time, even if this session is gone. Requires instances:manage. Give exactly one of: autoStopAt (ISO 8601 with offset, 10 minutes to 30 days ahead), extendHours (push the current deadline out), or cancel=true. At the deadline the instance is stopped like stop-instance: /workspace is erased and only /vault is kept - tell the user that.",
       inputSchema: {
-        instanceId: external_exports.string(),
+        instanceId: instanceIdSchema(),
         autoStopAt: external_exports.string().optional().describe("ISO 8601 time with offset, e.g. 2026-11-20T18:00:00+08:00"),
         extendHours: external_exports.number().positive().max(720).optional(),
         cancel: external_exports.boolean().optional().describe("Remove the timer")
@@ -22235,7 +22275,7 @@ function registerInstanceTools(server, rt) {
         return ok({}, "Provide exactly one of autoStopAt, extendHours or cancel=true. Nothing was changed.");
       }
       const body = cancel ? { autoStopAt: null } : extendHours !== void 0 ? { extendHours } : { autoStopAt };
-      const d = await rt.client.request(`/instances/${instanceId}/auto-stop`, {
+      const d = await rt.client.request(apiPath("instances", instanceId, "auto-stop"), {
         method: "PATCH",
         body
       });
@@ -22250,11 +22290,11 @@ function registerInstanceTools(server, rt) {
     {
       title: "Rename instance",
       description: 'Set the display name of an instance (up to 40 characters) so several similar machines are easy to tell apart. An empty name resets it to the next free "GPU N". Requires instances:manage. Cosmetic only: it does not change SSH (still pod-<id>) or the instance id.',
-      inputSchema: { instanceId: external_exports.string(), name: external_exports.string().max(40) },
+      inputSchema: { instanceId: instanceIdSchema(), name: external_exports.string().max(40) },
       annotations: IDEMPOTENT_WRITE
     },
     async ({ instanceId, name }) => guard(async () => {
-      const d = await rt.client.request(`/instances/${instanceId}/name`, { method: "PATCH", body: { name } });
+      const d = await rt.client.request(apiPath("instances", instanceId, "name"), { method: "PATCH", body: { name } });
       return ok(projectInstance(d));
     })
   );
@@ -22263,12 +22303,12 @@ function registerInstanceTools(server, rt) {
     {
       title: "Get instance metrics history",
       description: 'Time series of cpu (%), ram (bytes), gpu (%), vram (MiB), netIn/netOut (Mbps) over range 1h (about every 15 s), 6h (every minute) or 24h (every 5 minutes). Use it for trends such as "has the GPU done anything in the last hour"; use get-instance-resources for the current value. An empty list or gpu=null means no telemetry, which is NOT the same as idle.',
-      inputSchema: { instanceId: external_exports.string(), range: external_exports.enum(["1h", "6h", "24h"]).optional() },
+      inputSchema: { instanceId: instanceIdSchema(), range: external_exports.enum(["1h", "6h", "24h"]).optional() },
       annotations: READ_ONLY
     },
     async ({ instanceId, range }) => guard(async () => {
       const pts = await rt.client.request(
-        `/instances/${instanceId}/metrics?range=${range ?? "1h"}`
+        withQuery(apiPath("instances", instanceId, "metrics"), { range: range ?? "1h" })
       );
       if (!Array.isArray(pts) || pts.length === 0) {
         return ok([], "No metrics for this range (no telemetry yet) - this does not mean idle.");
@@ -22283,7 +22323,7 @@ function registerInstanceTools(server, rt) {
     {
       title: "Delete stopped and failed instances",
       description: "Permanently delete STOPPED and FAILED instances in one call (at most 100, oldest first), or only the instanceIds given. Requires instances:manage. RUNNING and DEPLOYING instances are never touched - they come back in skipped with reason NOT_STOPPED. Stopped instances still count toward the instance limit, so this frees room. /vault is unaffected. Confirm first.",
-      inputSchema: { instanceIds: external_exports.array(external_exports.string()).max(100).optional() },
+      inputSchema: { instanceIds: external_exports.array(instanceIdSchema()).max(100).optional() },
       annotations: DESTRUCTIVE
     },
     async ({ instanceIds }) => guard(async () => {
@@ -22300,13 +22340,13 @@ function registerInstanceTools(server, rt) {
       title: "Restart the container in place",
       description: "Recreate the container of a RUNNING instance on the same machine, keeping its image and ports. Requires instances:manage. /workspace (including /home and /root) is KEPT and put back by default; anything installed outside /workspace (apt, pip into the system Python) is reset to the image. keepWorkspace=false starts with an empty /workspace. If the workspace cannot be kept (machine disk too full, or /workspace larger than the disk limit) the call fails and nothing changes - only retry with keepWorkspace=false if the user accepts losing /workspace. Not for custom-image instances.",
       inputSchema: {
-        instanceId: external_exports.string(),
+        instanceId: instanceIdSchema(),
         keepWorkspace: external_exports.boolean().optional().describe("Default true; false wipes /workspace")
       },
       annotations: WRITE
     },
     async ({ instanceId, keepWorkspace }) => guard(async () => {
-      const d = await rt.client.request(`/instances/${instanceId}/pod/restart`, {
+      const d = await rt.client.request(apiPath("instances", instanceId, "pod", "restart"), {
         method: "POST",
         body: keepWorkspace === false ? { keepWorkspace: false } : {}
       });
@@ -22322,7 +22362,7 @@ function registerInstanceTools(server, rt) {
       title: "Switch an instance to another image in place",
       description: "Redeploy an instance on the SAME machine with a different image, without giving up the GPU: customImage (same object as create-instance; also needs instances:create) or templateId / template to go back to a catalogue image (this deletes any saved registry credentials). Requires instances:manage. Status goes DEPLOYING -> RUNNING. The container is rebuilt: per the API docs everything outside /vault (/workspace, /home, /root, installed packages) is erased, so copy what matters to /vault first and confirm with the user. Validate a custom image first; if it cannot start the instance becomes FAILED and the GPU is released. A custom image only works on the original machine.",
       inputSchema: {
-        instanceId: external_exports.string(),
+        instanceId: instanceIdSchema(),
         customImage: customImage.optional(),
         templateId: external_exports.string().optional(),
         template: external_exports.string().optional(),
@@ -22335,7 +22375,7 @@ function registerInstanceTools(server, rt) {
       if (chosen.length !== 1) {
         return ok({}, "Provide exactly one of customImage, templateId or template. Nothing was changed.");
       }
-      const d = await rt.client.request(`/instances/${instanceId}`, { method: "PUT", body });
+      const d = await rt.client.request(apiPath("instances", instanceId), { method: "PUT", body });
       return ok(
         projectInstance(d),
         "Redeploying on the same machine. Poll get-instance-status until RUNNING."
@@ -22349,7 +22389,7 @@ function registerInstanceTools(server, rt) {
         title: "Run a command in the instance",
         description: 'Run ONE command inside a RUNNING instance as root and return stdout, stderr and exitCode. Requires the instances:exec scope. `command` is an argv array handed over verbatim - there is no shell, so nothing is word-split or glob-expanded; for pipes or globs pass ["sh","-c","..."]. Output is capped at 256 KiB per stream and the command at timeoutMs (default 30000, max 120000). Every call is written to the account audit trail. Do not use it for long jobs - start them detached and poll instead.',
         inputSchema: {
-          instanceId: external_exports.string(),
+          instanceId: instanceIdSchema(),
           command: external_exports.array(external_exports.string().max(4096)).min(1).max(64).describe("argv array, not a shell string"),
           timeoutMs: external_exports.number().int().min(1e3).max(12e4).optional()
         },
@@ -22357,7 +22397,7 @@ function registerInstanceTools(server, rt) {
       },
       async ({ instanceId, command, timeoutMs }) => guard(async () => {
         const d = await rt.client.request(
-          `/instances/${instanceId}/exec`,
+          apiPath("instances", instanceId, "exec"),
           {
             method: "POST",
             body: { command, timeoutMs },
@@ -22385,7 +22425,7 @@ function registerVaultTools(server, rt) {
     },
     async ({ path }) => guard(async () => {
       const d = await rt.client.request(
-        `/vault/list?path=${encodeURIComponent(path ?? "")}`
+        withQuery("/vault/list", { path: path ?? "" })
       );
       const files = d["files"] ?? [];
       return ok(
@@ -22429,7 +22469,7 @@ function registerVaultTools(server, rt) {
       const chunkSize = Number(session["chunkSize"]);
       const partCount = Number(session["partCount"]);
       const existing = await rt.client.request(
-        `/vault/uploads/${uploadId}`,
+        apiPath("vault", "uploads", uploadId),
         { base }
       );
       const done = new Set((existing["receivedParts"] ?? []).map(Number));
@@ -22443,7 +22483,7 @@ function registerVaultTools(server, rt) {
               const len = Math.min(chunkSize, info.size - n * chunkSize);
               const buf = Buffer.alloc(len);
               await fh.read(buf, 0, len, n * chunkSize);
-              await rt.client.request(`/vault/uploads/${uploadId}/parts/${n}`, {
+              await rt.client.request(apiPath("vault", "uploads", uploadId, "parts", n), {
                 method: "PUT",
                 raw: buf,
                 base,
@@ -22455,10 +22495,10 @@ function registerVaultTools(server, rt) {
       } finally {
         await fh.close();
       }
-      await rt.client.request(`/vault/uploads/${uploadId}/complete`, { method: "POST", base });
+      await rt.client.request(apiPath("vault", "uploads", uploadId, "complete"), { method: "POST", base });
       for (; ; ) {
         const st = await rt.client.request(
-          `/vault/uploads/${uploadId}`,
+          apiPath("vault", "uploads", uploadId),
           { base }
         );
         const status = String(st["status"]);
@@ -22498,7 +22538,7 @@ function registerVaultTools(server, rt) {
         return ok({ id, status: job["status"], targetPath }, `Started download ${id}.`);
       }
       for (; ; ) {
-        const d = await rt.client.request(`/vault/downloads/${id}`);
+        const d = await rt.client.request(apiPath("vault", "downloads", id));
         const status = String(d["status"]);
         if (status === "completed") {
           return ok(
@@ -22602,12 +22642,10 @@ function registerOverseasTools(server, rt) {
       annotations: READ_ONLY
     },
     async ({ catalogId, gpuCount, volumeGb }) => guard(async () => {
-      const q = new URLSearchParams({
-        catalogId,
-        gpuCount: String(gpuCount ?? 1),
-        volumeGb: String(volumeGb ?? 50)
-      });
-      const d = await rt.client.request(`/gpus/foreign/quote?${q.toString()}`, { auth: false });
+      const d = await rt.client.request(
+        withQuery("/gpus/foreign/quote", { catalogId, gpuCount: gpuCount ?? 1, volumeGb: volumeGb ?? 50 }),
+        { auth: false }
+      );
       const pick3 = {};
       for (const k of ["gpuNtdHr", "volumeNtdHr", "containerDiskNtdHr", "runningNtdHr"]) {
         if (d[k] !== void 0) pick3[k] = d[k];
@@ -22644,9 +22682,6 @@ function projectVideo(v) {
     if (val !== void 0) out[k] = val;
   }
   return out;
-}
-function safeId(id) {
-  return encodeURIComponent(id);
 }
 function registerModelTools(server, _rt, models) {
   server.registerTool(
@@ -22704,10 +22739,10 @@ function registerModelTools(server, _rt, models) {
     {
       title: "Get a video job",
       description: "Status of a video job: queued (with queue_position / estimated_wait_seconds), in_progress (progress is an estimate), completed (download within 24 hours, see expires_at) or failed (error.code; not billed; a cancelled job is failed with code cancelled).",
-      inputSchema: { id: external_exports.string().describe("vid_\u2026 id from create-video") },
+      inputSchema: { id: videoIdSchema() },
       annotations: READ_ONLY
     },
-    async ({ id }) => guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}`))))
+    async ({ id }) => guard(async () => ok(projectVideo(await models.json(apiPath("videos", id)))))
   );
   server.registerTool(
     "download-video",
@@ -22715,14 +22750,14 @@ function registerModelTools(server, _rt, models) {
       title: "Download a finished video",
       description: "Save a completed video as MP4 (what=content, default) or its last frame as PNG (what=last_frame, usable as the next clip's image_url) to a local path. Results are kept for 24 hours after completion.",
       inputSchema: {
-        id: external_exports.string(),
+        id: videoIdSchema(),
         localPath: external_exports.string().describe("Absolute path to write, e.g. /tmp/out.mp4"),
         what: external_exports.enum(["content", "last_frame"]).optional()
       },
       annotations: IDEMPOTENT_WRITE
     },
     async ({ id, localPath, what }) => guard(async () => {
-      const res = await models.raw(`/videos/${safeId(id)}/${what ?? "content"}`, { timeoutMs: 6e5 });
+      const res = await models.raw(apiPath("videos", id, what ?? "content"), { timeoutMs: 6e5 });
       const buf = new Uint8Array(await res.arrayBuffer());
       await writeFile(localPath, buf);
       return ok({ localPath, bytes: buf.byteLength }, `Saved ${buf.byteLength} bytes to ${localPath}.`);
@@ -22733,10 +22768,10 @@ function registerModelTools(server, _rt, models) {
     {
       title: "Cancel a queued video job",
       description: "Cancel a video job that is still queued. A cancelled job is not billed.",
-      inputSchema: { id: external_exports.string() },
+      inputSchema: { id: videoIdSchema() },
       annotations: IDEMPOTENT_WRITE
     },
-    async ({ id }) => guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}/cancel`, { method: "POST" }))))
+    async ({ id }) => guard(async () => ok(projectVideo(await models.json(apiPath("videos", id, "cancel"), { method: "POST" }))))
   );
   server.registerTool(
     "transcribe-audio",
@@ -22807,7 +22842,7 @@ function registerTools(server, rt) {
 }
 
 // src/server.ts
-var VERSION = "1.4.0";
+var VERSION = "1.4.1";
 var USER_AGENT = `gputw-mcp/${VERSION}`;
 function buildServer(opts = {}) {
   const client = new GputwClient({

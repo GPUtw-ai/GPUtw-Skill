@@ -4,7 +4,7 @@
 
 Official [MCP](https://modelcontextprotocol.io) server for the **GPUtw** GPU cloud ([gputw.ai](https://gputw.ai)). From any MCP client: deploy and manage GPU instances, read live utilisation and logs, move models into `/vault`, rent overseas data-center GPUs, and (optionally) generate video and speech with the Sovereign Models API.
 
-> **Stable `1.4.0`**. Ships as part of the [GPUtw Skill](https://github.com/GPUtw-ai/GPUtw-Skill), which also carries the integration guides the tools assume.
+> **Stable `1.4.1`**. Ships as part of the [GPUtw Skill](https://github.com/GPUtw-ai/GPUtw-Skill), which also carries the integration guides the tools assume.
 
 ## Install
 
@@ -45,7 +45,7 @@ Get a key from the GPUtw dashboard → **API Keys**. Use the narrowest preset th
 
 - **Claude Code plugin:** run `/plugin marketplace update gputw`, then `/plugin` → **Installed** → `gputw` → **Update now** (or `claude plugin update gputw@gputw` in a shell), then `/reload-plugins` or a new session. Plugins from GitHub marketplaces don't auto-update unless you turn it on under `/plugin` → **Marketplaces** → `gputw` → **Enable auto-update**.
 - **Clone install:** `git -C ~/.gputw-skill pull`, then restart the client (in Claude Code, reconnect from `/mcp`).
-- **npm (`npx -y @gputw/mcp-server@latest`):** restart the client. If it keeps starting an old version, pin it, e.g. `@gputw/mcp-server@1.4.0`, and bump it when you update.
+- **npm (`npx -y @gputw/mcp-server@latest`):** restart the client. If it keeps starting an old version, pin it, e.g. `@gputw/mcp-server@1.4.1`, and bump it when you update.
 - **Check the running version:** `serverInfo.version` in the initialize handshake. Release notes: [GitHub Releases](https://github.com/GPUtw-ai/GPUtw-Skill/releases).
 
 ## Environment

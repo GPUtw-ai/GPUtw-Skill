@@ -9,6 +9,7 @@
  */
 import { redactKeys } from './errors.js';
 import type { FetchLike } from './client.js';
+import { assertSafePath } from './paths.js';
 
 export const DEFAULT_MODEL_BASE = 'https://models.gputw.ai/v1';
 
@@ -91,6 +92,8 @@ export class ModelClient {
 
   /** Raw response for a successful call; throws ModelApiError otherwise. */
   async raw(path: string, req: Req = {}): Promise<Response> {
+    // Never let a path walk out of the endpoint it was built for (see paths.ts).
+    assertSafePath(path);
     const headers: Record<string, string> = {
       'User-Agent': this.userAgent,
       Authorization: `Bearer ${this.apiKey}`,

@@ -99,7 +99,7 @@ For questions about GPUtw / gputw.ai / `/vault` / `gputw_live_`:
 ## Pin a version
 
 ```bash
-cd .gputw-skill && git tag -l && git checkout v1.4.0
+cd .gputw-skill && git tag -l && git checkout v1.4.1
 ```
 
 ## Update

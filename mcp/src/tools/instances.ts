@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { projectInstance } from '../project.js';
+import { apiPath, instanceIdSchema, withQuery } from '../paths.js';
 import {
   DESTRUCTIVE,
   IDEMPOTENT_WRITE,
@@ -65,11 +66,11 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         '(the user must top up). deployPhase (DEPLOYING only) walks SCHEDULING -> PREPARING -> STARTING -> RUNNING; ' +
         'PULLING_IMAGE means a pull failed and is retrying; CONFIG_ERROR / START_FAILED / CRASH_LOOP mean ' +
         'read the logs. A normal large image pull shows as PREPARING for minutes. A status that disagrees with podPhase means something is wrong.',
-      inputSchema: { instanceId: z.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: READ_ONLY,
     },
     async ({ instanceId }) =>
-      guard(async () => ok(await rt.client.request(`/instances/${instanceId}/status`)))
+      guard(async () => ok(await rt.client.request(apiPath('instances', instanceId, 'status'))))
   );
 
   server.registerTool(
@@ -86,13 +87,13 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'only - use it to judge OOM risk. unifiedMemory=true (DGX Spark) means GPU and CPU share one pool ' +
         'and vramUsedMib is the sum of this instance\'s own GPU allocations. allocated.shmSizeGb is the ' +
         'current /dev/shm size, allocated.shmBaseGb the user\'s own setting.',
-      inputSchema: { instanceId: z.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: READ_ONLY,
     },
     async ({ instanceId }) =>
       guard(async () => {
         const d = await rt.client.request<Record<string, unknown>>(
-          `/instances/${instanceId}/resources`
+          apiPath('instances', instanceId, 'resources')
         );
         const source = (d['usage'] as Record<string, unknown> | undefined)?.['source'];
         const note =
@@ -113,7 +114,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'at 2000 lines and the response at 48 KiB. Infrastructure identifiers are replaced with ' +
         'placeholders (worker-node, [internal-ip]) before the log leaves the server.',
       inputSchema: {
-        instanceId: z.string(),
+        instanceId: instanceIdSchema(),
         tail: z.number().int().min(1).max(2000).optional().describe('Lines to return (default 200)'),
         previous: z.boolean().optional().describe('Read the previous container - use this on a crash loop'),
       },
@@ -121,12 +122,8 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
     },
     async ({ instanceId, tail, previous }) =>
       guard(async () => {
-        const q = new URLSearchParams();
-        if (tail !== undefined) q.set('tail', String(tail));
-        if (previous) q.set('previous', '1');
-        const qs = q.toString();
         const d = await rt.client.request<Record<string, unknown>>(
-          `/instances/${instanceId}/logs${qs ? `?${qs}` : ''}`
+          withQuery(apiPath('instances', instanceId, 'logs'), { tail, previous: previous ? '1' : undefined })
         );
         const log = d['log'];
         if (!log) return ok(d, 'No log available (the container may not exist yet).');
@@ -143,14 +140,14 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'count, lastSeen). First stop when a deploy is stuck or FAILED, before reading logs. Events ' +
         'never carry over from a previous container, so an empty list with podExists=false means no ' +
         'container exists yet.',
-      inputSchema: { instanceId: z.string(), limit: z.number().int().min(1).max(100).optional() },
+      inputSchema: { instanceId: instanceIdSchema(), limit: z.number().int().min(1).max(100).optional() },
       annotations: READ_ONLY,
     },
     async ({ instanceId, limit }) =>
       guard(async () =>
         ok(
           await rt.client.request(
-            `/instances/${instanceId}/events${limit ? `?limit=${limit}` : ''}`
+            withQuery(apiPath('instances', instanceId, 'events'), { limit: limit || undefined })
           )
         )
       )
@@ -255,7 +252,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'Stop an instance and end compute billing, keeping the record and its settings so it can be ' +
         'restarted. Requires instances:manage. The container is removed and /workspace is DELETED - ' +
         'only /vault survives, so anything the user needs must already be in /vault. Confirm first.',
-      inputSchema: { instanceId: z.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: DESTRUCTIVE,
     },
     async ({ instanceId }) =>
@@ -276,7 +273,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'Terminate and remove an instance permanently, including its record. Requires instances:manage. ' +
         '/workspace is destroyed (as it is on stop) - anything the user needs must already be in /vault, ' +
         'which is unaffected. Prefer stop-instance only to keep the record for a restart. Confirm first.',
-      inputSchema: { instanceId: z.string() },
+      inputSchema: { instanceId: instanceIdSchema() },
       annotations: DESTRUCTIVE,
     },
     async ({ instanceId }) =>
@@ -299,7 +296,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'instances:manage. Custom-image instances need a template or the image supplied again, ' +
         'because their registry credentials were cleared on stop.',
       inputSchema: {
-        instanceId: z.string(),
+        instanceId: instanceIdSchema(),
         mode: z.enum(['same', 'alternative']),
         nodeId: z.string().optional().describe('Taiwan: required when mode is "alternative"'),
         region: z
@@ -319,7 +316,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         if (body.mode === 'alternative' && !body.nodeId && !body.region) {
           return ok({}, 'mode="alternative" requires a nodeId from list-available-nodes (overseas: a region). Nothing was restarted.');
         }
-        const d = await rt.client.request(`/instances/${instanceId}/restart`, {
+        const d = await rt.client.request(apiPath('instances', instanceId, 'restart'), {
           method: 'POST',
           body,
         });
@@ -338,7 +335,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'cancel=true. At the deadline the instance is stopped like stop-instance: /workspace is ' +
         'erased and only /vault is kept - tell the user that.',
       inputSchema: {
-        instanceId: z.string(),
+        instanceId: instanceIdSchema(),
         autoStopAt: z.string().optional().describe('ISO 8601 time with offset, e.g. 2026-11-20T18:00:00+08:00'),
         extendHours: z.number().positive().max(720).optional(),
         cancel: z.boolean().optional().describe('Remove the timer'),
@@ -352,7 +349,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
           return ok({}, 'Provide exactly one of autoStopAt, extendHours or cancel=true. Nothing was changed.');
         }
         const body = cancel ? { autoStopAt: null } : extendHours !== undefined ? { extendHours } : { autoStopAt };
-        const d = await rt.client.request<Record<string, unknown>>(`/instances/${instanceId}/auto-stop`, {
+        const d = await rt.client.request<Record<string, unknown>>(apiPath('instances', instanceId, 'auto-stop'), {
           method: 'PATCH',
           body,
         });
@@ -371,12 +368,12 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'Set the display name of an instance (up to 40 characters) so several similar machines are ' +
         'easy to tell apart. An empty name resets it to the next free "GPU N". Requires ' +
         'instances:manage. Cosmetic only: it does not change SSH (still pod-<id>) or the instance id.',
-      inputSchema: { instanceId: z.string(), name: z.string().max(40) },
+      inputSchema: { instanceId: instanceIdSchema(), name: z.string().max(40) },
       annotations: IDEMPOTENT_WRITE,
     },
     async ({ instanceId, name }) =>
       guard(async () => {
-        const d = await rt.client.request(`/instances/${instanceId}/name`, { method: 'PATCH', body: { name } });
+        const d = await rt.client.request(apiPath('instances', instanceId, 'name'), { method: 'PATCH', body: { name } });
         return ok(projectInstance(d));
       })
   );
@@ -390,13 +387,13 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         '1h (about every 15 s), 6h (every minute) or 24h (every 5 minutes). Use it for trends such as ' +
         '"has the GPU done anything in the last hour"; use get-instance-resources for the current ' +
         'value. An empty list or gpu=null means no telemetry, which is NOT the same as idle.',
-      inputSchema: { instanceId: z.string(), range: z.enum(['1h', '6h', '24h']).optional() },
+      inputSchema: { instanceId: instanceIdSchema(), range: z.enum(['1h', '6h', '24h']).optional() },
       annotations: READ_ONLY,
     },
     async ({ instanceId, range }) =>
       guard(async () => {
         const pts = await rt.client.request<Record<string, unknown>[]>(
-          `/instances/${instanceId}/metrics?range=${range ?? '1h'}`
+          withQuery(apiPath('instances', instanceId, 'metrics'), { range: range ?? '1h' })
         );
         if (!Array.isArray(pts) || pts.length === 0) {
           return ok([], 'No metrics for this range (no telemetry yet) - this does not mean idle.');
@@ -418,7 +415,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'only the instanceIds given. Requires instances:manage. RUNNING and DEPLOYING instances are ' +
         'never touched - they come back in skipped with reason NOT_STOPPED. Stopped instances still ' +
         'count toward the instance limit, so this frees room. /vault is unaffected. Confirm first.',
-      inputSchema: { instanceIds: z.array(z.string()).max(100).optional() },
+      inputSchema: { instanceIds: z.array(instanceIdSchema()).max(100).optional() },
       annotations: DESTRUCTIVE,
     },
     async ({ instanceIds }) =>
@@ -443,14 +440,14 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'too full, or /workspace larger than the disk limit) the call fails and nothing changes - only retry ' +
         'with keepWorkspace=false if the user accepts losing /workspace. Not for custom-image instances.',
       inputSchema: {
-        instanceId: z.string(),
+        instanceId: instanceIdSchema(),
         keepWorkspace: z.boolean().optional().describe('Default true; false wipes /workspace'),
       },
       annotations: WRITE,
     },
     async ({ instanceId, keepWorkspace }) =>
       guard(async () => {
-        const d = await rt.client.request(`/instances/${instanceId}/pod/restart`, {
+        const d = await rt.client.request(apiPath('instances', instanceId, 'pod', 'restart'), {
           method: 'POST',
           body: keepWorkspace === false ? { keepWorkspace: false } : {},
         });
@@ -477,7 +474,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         'start the instance becomes FAILED and the GPU is released. A custom image only works on the ' +
         'original machine.',
       inputSchema: {
-        instanceId: z.string(),
+        instanceId: instanceIdSchema(),
         customImage: customImage.optional(),
         templateId: z.string().optional(),
         template: z.string().optional(),
@@ -491,7 +488,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
         if (chosen.length !== 1) {
           return ok({}, 'Provide exactly one of customImage, templateId or template. Nothing was changed.');
         }
-        const d = await rt.client.request(`/instances/${instanceId}`, { method: 'PUT', body });
+        const d = await rt.client.request(apiPath('instances', instanceId), { method: 'PUT', body });
         return ok(
           projectInstance(d),
           'Redeploying on the same machine. Poll get-instance-status until RUNNING.'
@@ -514,7 +511,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
           '(default 30000, max 120000). Every call is written to the account audit trail. Do not use ' +
           'it for long jobs - start them detached and poll instead.',
         inputSchema: {
-          instanceId: z.string(),
+          instanceId: instanceIdSchema(),
           command: z.array(z.string().max(4096)).min(1).max(64).describe('argv array, not a shell string'),
           timeoutMs: z.number().int().min(1000).max(120_000).optional(),
         },
@@ -523,7 +520,7 @@ export function registerInstanceTools(server: McpServer, rt: ToolRuntime): void 
       async ({ instanceId, command, timeoutMs }) =>
         guard(async () => {
           const d = await rt.client.request<Record<string, unknown>>(
-            `/instances/${instanceId}/exec`,
+            apiPath('instances', instanceId, 'exec'),
             {
               method: 'POST',
               body: { command, timeoutMs },

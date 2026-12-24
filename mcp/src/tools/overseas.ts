@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { READ_ONLY, guard, ok, type ToolRuntime } from './runtime.js';
+import { withQuery } from '../paths.js';
 
 type Rec = Record<string, unknown>;
 
@@ -72,12 +73,10 @@ export function registerOverseasTools(server: McpServer, rt: ToolRuntime): void 
     },
     async ({ catalogId, gpuCount, volumeGb }) =>
       guard(async () => {
-        const q = new URLSearchParams({
-          catalogId,
-          gpuCount: String(gpuCount ?? 1),
-          volumeGb: String(volumeGb ?? 50),
-        });
-        const d = await rt.client.request<Rec>(`/gpus/foreign/quote?${q.toString()}`, { auth: false });
+        const d = await rt.client.request<Rec>(
+          withQuery('/gpus/foreign/quote', { catalogId, gpuCount: gpuCount ?? 1, volumeGb: volumeGb ?? 50 }),
+          { auth: false }
+        );
         const pick: Rec = {};
         for (const k of ['gpuNtdHr', 'volumeNtdHr', 'containerDiskNtdHr', 'runningNtdHr']) {
           if (d[k] !== undefined) pick[k] = d[k];

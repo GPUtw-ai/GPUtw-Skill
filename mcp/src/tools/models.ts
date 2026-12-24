@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ModelClient } from '../modelClient.js';
 import { IDEMPOTENT_WRITE, READ_ONLY, WRITE, guard, ok, type ToolRuntime } from './runtime.js';
+import { apiPath, videoIdSchema } from '../paths.js';
 
 const RESOLUTIONS = ['480p', '720p', '768p', '1080p', '2k'] as const;
 /** Published per-resolution length caps; everything else allows 1-15 s. */
@@ -28,10 +29,6 @@ function projectVideo(v: unknown): Record<string, unknown> {
     if (val !== undefined) out[k] = val;
   }
   return out;
-}
-
-function safeId(id: string): string {
-  return encodeURIComponent(id);
 }
 
 export function registerModelTools(server: McpServer, _rt: ToolRuntime, models: ModelClient): void {
@@ -108,10 +105,10 @@ export function registerModelTools(server: McpServer, _rt: ToolRuntime, models: 
         'Status of a video job: queued (with queue_position / estimated_wait_seconds), in_progress (progress ' +
         'is an estimate), completed (download within 24 hours, see expires_at) or failed (error.code; ' +
         'not billed; a cancelled job is failed with code cancelled).',
-      inputSchema: { id: z.string().describe('vid_… id from create-video') },
+      inputSchema: { id: videoIdSchema() },
       annotations: READ_ONLY,
     },
-    async ({ id }) => guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}`))))
+    async ({ id }) => guard(async () => ok(projectVideo(await models.json(apiPath('videos', id)))))
   );
 
   server.registerTool(
@@ -122,7 +119,7 @@ export function registerModelTools(server: McpServer, _rt: ToolRuntime, models: 
         'Save a completed video as MP4 (what=content, default) or its last frame as PNG (what=last_frame, ' +
         'usable as the next clip\'s image_url) to a local path. Results are kept for 24 hours after completion.',
       inputSchema: {
-        id: z.string(),
+        id: videoIdSchema(),
         localPath: z.string().describe('Absolute path to write, e.g. /tmp/out.mp4'),
         what: z.enum(['content', 'last_frame']).optional(),
       },
@@ -130,7 +127,7 @@ export function registerModelTools(server: McpServer, _rt: ToolRuntime, models: 
     },
     async ({ id, localPath, what }) =>
       guard(async () => {
-        const res = await models.raw(`/videos/${safeId(id)}/${what ?? 'content'}`, { timeoutMs: 600_000 });
+        const res = await models.raw(apiPath('videos', id, what ?? 'content'), { timeoutMs: 600_000 });
         const buf = new Uint8Array(await res.arrayBuffer());
         await writeFile(localPath, buf);
         return ok({ localPath, bytes: buf.byteLength }, `Saved ${buf.byteLength} bytes to ${localPath}.`);
@@ -142,11 +139,11 @@ export function registerModelTools(server: McpServer, _rt: ToolRuntime, models: 
     {
       title: 'Cancel a queued video job',
       description: 'Cancel a video job that is still queued. A cancelled job is not billed.',
-      inputSchema: { id: z.string() },
+      inputSchema: { id: videoIdSchema() },
       annotations: IDEMPOTENT_WRITE,
     },
     async ({ id }) =>
-      guard(async () => ok(projectVideo(await models.json(`/videos/${safeId(id)}/cancel`, { method: 'POST' }))))
+      guard(async () => ok(projectVideo(await models.json(apiPath('videos', id, 'cancel'), { method: 'POST' }))))
   );
 
   server.registerTool(
