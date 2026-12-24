@@ -12,10 +12,10 @@ MCP の接続中、ランチャーは Windows ユーザーごとに 1 日 1 回�
 
 ## 同梱するリリースを更新する {#update-the-bundled-release}
 
-1. [GitHub の公式リリースノート](https://github.com/GPUtw-ai/GPUtw-Skill/releases)を読み、同梱する正確なタグと npm バージョンを選びます。ソースをチェックアウトしたフォルダーで、その組み合わせをプレビューします。以下は現在固定している `v1.3.0` と `1.2.0` の例です。
+1. [GitHub の公式リリースノート](https://github.com/GPUtw-ai/GPUtw-Skill/releases)を読み、同梱する正確なタグと npm バージョンを選びます。ソースをチェックアウトしたフォルダーで、その組み合わせをプレビューします。以下は現在固定している `v1.4.2` と `1.4.2` の例です。
 
    ```powershell
-   .\update-upstream.ps1 -RepoTag v1.3.0 -McpVersion 1.2.0
+   .\update-upstream.ps1 -RepoTag v1.4.2 -McpVersion 1.4.2
    ```
 
 2. 出力に表示されたプレビューフォルダーで、生成された `candidate-upstream.json` と `bundle-imports.txt` を開きます。ソースコミット、単体で実行できるバンドルのインポート先、組み込まれている依存関係のライセンス表記を確認してから適用します。

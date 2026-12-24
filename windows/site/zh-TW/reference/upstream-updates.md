@@ -12,10 +12,10 @@ MCP 連線期間，啟動器會在背景檢查正式版本，每個 Windows 使�
 
 ## 更新封包內的版本 {#update-the-bundled-release}
 
-1. 先閱讀 [GPUtw 官方發行紀錄](https://github.com/GPUtw-ai/GPUtw-Skill/releases)，選定要打包的確切 GitHub 標籤和 npm 版本。在原始碼目錄預覽這組版本。以下用目前固定的 `v1.3.0` 和 `1.2.0` 為例。
+1. 先閱讀 [GPUtw 官方發行紀錄](https://github.com/GPUtw-ai/GPUtw-Skill/releases)，選定要打包的確切 GitHub 標籤和 npm 版本。在原始碼目錄預覽這組版本。以下用目前固定的 `v1.4.2` 和 `1.4.2` 為例。
 
    ```powershell
-   .\update-upstream.ps1 -RepoTag v1.3.0 -McpVersion 1.2.0
+   .\update-upstream.ps1 -RepoTag v1.4.2 -McpVersion 1.4.2
    ```
 
 2. 開啟命令列顯示的預覽資料夾，查閱產生的 `candidate-upstream.json` 和 `bundle-imports.txt`。套用候選版本前，請確認來源提交、獨立封包的匯入項目，以及內嵌相依套件的授權聲明。

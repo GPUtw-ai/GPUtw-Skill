@@ -1,10 +1,10 @@
 {
-  "repoTag": "v1.3.0",
-  "repoCommit": "56d14a4102264d3906cb0d70b99b34b453a349a8",
-  "mcpVersion": "1.2.0",
-  "gitHead": "56d14a4102264d3906cb0d70b99b34b453a349a8",
-  "npmIntegrity": "sha512-JABC/E2eXNT64LggSr9/3YeMA3xlH6TBNt9bxrmPYvNo/9XYwrSCjH/TK0qj2LnzzTSJaZyNVmgyuXQQT34QpQ==",
-  "bundleSha256": "B4A41F0B4A4F65359E98D36FB3A30492979CB1FE346EAAAB7E9AD6E34F1A4495",
+  "repoTag": "v1.4.2",
+  "repoCommit": "d8f65da3330d426e873fb4a0498aeae874ff5cf9",
+  "mcpVersion": "1.4.2",
+  "gitHead": "d8f65da3330d426e873fb4a0498aeae874ff5cf9",
+  "npmIntegrity": "sha512-w2St+FjptfWrftl14HkfItlvQjIZ6aubWIeX6/cte7w0Oq/x/WDfTCpEBXydkH9PmW/D8KJghNnXK/yG/jyqyA==",
+  "bundleSha256": "92CC828E2E42E06F22E3422601AFC37D3B5C3FD959BFA0D05080CE9C7BF58885",
   "licenseSha256": "1B359D2AC13BA7EAD7926DB0A74573BE24F5BFDB89A6DDCB4D4336813442BE1B",
   "bundledNotices": [
     {
@@ -78,8 +78,8 @@
     "licenseSha256": "C738AE413CF561F174E34F6961F8CA458AAE2369A73640DDA6234C629B98BCC4"
   },
   "skill": {
-    "version": "1.3.0",
-    "commit": "56d14a4102264d3906cb0d70b99b34b453a349a8",
+    "version": "1.4.2",
+    "commit": "d8f65da3330d426e873fb4a0498aeae874ff5cf9",
     "files": [
       {
         "path": "commands/gputw-debug.md",
@@ -107,15 +107,15 @@
       },
       {
         "path": "guides/02-catalog-and-capacity.md",
-        "sha256": "C4B1604117A61797244880B4765F8A560082B534D23F63335F7D28B817954FFD"
+        "sha256": "572E3A2D1247A1C0BFDCB0D0F129087B096BB12291D82B9CFD2270FBDDE65234"
       },
       {
         "path": "guides/03-instances-lifecycle.md",
-        "sha256": "17D5B56605B7652EC254A479629635218A9AE35C1644E9875E29325A6C9C5619"
+        "sha256": "7FFC36111E0CDC521D351E06C0D68EB874D47618FE2841427097A015541FE1A0"
       },
       {
         "path": "guides/04-instance-runtime.md",
-        "sha256": "32ED73760059E858119A38D1BEC85AA968C31E00593107AC956857848AA651C0"
+        "sha256": "1FCBED4283C8DD87B2666AF0D36518FF533C2FFB735A48CF9CA6C6029743915B"
       },
       {
         "path": "guides/05-ports-and-exposures.md",
@@ -123,11 +123,11 @@
       },
       {
         "path": "guides/06-vault-basics.md",
-        "sha256": "797198159DD378978A9A0AB563ECD3F7E144B827129898581F95A4201944CFE6"
+        "sha256": "CBC551DE5714021BD6C3D815C4E7B8E9F3E06F727DC16FA98480E84F49E98E25"
       },
       {
         "path": "guides/07-vault-chunked-upload.md",
-        "sha256": "E0FFFE7C2D65690E1B89B5CFAEA779A00D0AB3610847FD267BEA152CF9B6A22B"
+        "sha256": "E27647E97E43BBEFA9618CE4E6344426751A7B53FBBA29B788963222805A1438"
       },
       {
         "path": "guides/08-vault-model-download.md",
@@ -135,11 +135,11 @@
       },
       {
         "path": "guides/09-account-billing-teams.md",
-        "sha256": "724298F49137F1CE8E4A67089806E541F3B557731945664B57BE62A6CDD9416C"
+        "sha256": "A3EC65C0C58B0A7AB4F8B9D2448E4B266C386B55F2779C28DEEB7DEC0BDC1C70"
       },
       {
         "path": "guides/10-errors-and-troubleshooting.md",
-        "sha256": "312277CABE2665E9BC8C1B7C6F3FBC49CF44C0C9D1CC153EF7399B88F5B283BB"
+        "sha256": "D2B574B8839BB4E8CAE2A355B1F9DB9C8C4E390363AD0DC44414C5ABE3EF68AA"
       },
       {
         "path": "guides/11-workflows.md",
@@ -147,7 +147,15 @@
       },
       {
         "path": "guides/12-mcp.md",
-        "sha256": "95C0B6C6574D49F6F22E68A3EB791FF5EF57F083094BF3F580241CC38FFDCFDE"
+        "sha256": "F7C4338C91276F574C834275D949C6EC044316C553F8AFDA3B4C0DC05FD3FD2E"
+      },
+      {
+        "path": "guides/13-model-api.md",
+        "sha256": "95EC7AB261933980EC134FD198222218EA43AEA7DD85E71C0536DA0765C27256"
+      },
+      {
+        "path": "guides/14-overseas-dc.md",
+        "sha256": "0833047E84730DEBC3FAE1837672C288ED0F329BE8CF68FD5A1CD28044453F5D"
       },
       {
         "path": "guides/lang-standards/nodejs.md",
@@ -167,15 +175,15 @@
       },
       {
         "path": "references/docs-site.md",
-        "sha256": "78D340310425C73E62D5B5C70EDC259A518BA0C484B829D12FDBE6CA9E233892"
+        "sha256": "24A2397F20621E9E86932B8D86F5996E3C54B3CC074EAEC655E263DC8D218797"
       },
       {
         "path": "references/endpoints.md",
-        "sha256": "CA3F24E5046C0D0556236D3CA3CC1A26BD4EB3A5307CF79CDF06054B261DFC36"
+        "sha256": "C9125C4A4D36BD68CA8C190C201C3C3875402C567D2CAE2F79629F87654A2868"
       },
       {
         "path": "references/README.md",
-        "sha256": "AB9AA96B65364390EAAD7978205268B362FCECC083F02856D2F4669A91B6D932"
+        "sha256": "ED793A5D1AD153573667ECE30662419E3E5166E0A491E56A5EDA55A9D242B2C4"
       },
       {
         "path": "scripts/examples/deploy_and_wait.sh",
@@ -195,7 +203,7 @@
       },
       {
         "path": "scripts/gputw_client.py",
-        "sha256": "E8CE4406B0C4CBAE6010546655741D568860A33D9F767325DAFA041A071682F2"
+        "sha256": "3EA70736248546A5E25B0EB3B5F2C4060CECEDCC15D5E863DC3922CC4DC33EBC"
       },
       {
         "path": "scripts/validate/check-agents-parity.sh",
@@ -211,7 +219,7 @@
       },
       {
         "path": "scripts/validate/check-links.sh",
-        "sha256": "81B6C506866206D92BBFA7DD3A32573D283C9F684384842FC02D9994C6F43B63"
+        "sha256": "B81342F316E1BE6EBA3A5A57B5DAAD7D6B5C701235DB389C6EBDF3748D5E24CA"
       },
       {
         "path": "scripts/validate/check-public-only.sh",
@@ -219,7 +227,7 @@
       },
       {
         "path": "scripts/validate/check-version-sync.sh",
-        "sha256": "8DCB264AD6C34528F9CFB19BB5B17F7D9AFD0EC24DCB7B4151B30CBFE33BA932"
+        "sha256": "C70FFABB23FB07DB6658F4C2D32B136ECFBB97543A2053A90AD47B7920FFFC2D"
       },
       {
         "path": "scripts/validate/denylist.sha256",
@@ -227,7 +235,7 @@
       },
       {
         "path": "SKILL.md",
-        "sha256": "7BC9ACAB7510B7F5E361F1D5BB2FA28F9F82697AC0F33186ED44BDA076240446"
+        "sha256": "D0CB04F9DAB3A50EDDCCB94B5617879E547A910B61D720E9C2BB3C936D1EAD64"
       }
     ]
   }
