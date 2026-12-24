@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { connect, fixtureData, isError, stubFetch, textOf } from './helpers.js';
 
+/** A well-formed instance id: tools refuse anything that is not a UUID. */
+const IID = '3f2b8c1e-9d4a-4e6b-8a7c-1b2d3e4f5a6b';
+
 const gpus = fixtureData('gpus_active') as Record<string, unknown>[];
 const templates = fixtureData('templates') as Record<string, unknown>[];
 
@@ -98,7 +101,7 @@ describe('catalogue tools', () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/nodes/available', data: [] }]);
     const { client } = await connect({ fetchImpl });
     await client.callTool({ name: 'list-available-nodes', arguments: { catalogId: 'a b/c' } });
-    expect(calls[0]!.url).toContain('catalogId=a%20b%2Fc');
+    expect(calls[0]!.url).toContain('catalogId=a+b%2Fc');
   });
 
   it('filters templates by name and architecture', async () => {
@@ -127,25 +130,25 @@ describe('instance tools', () => {
 
   it('warns when telemetry is absent instead of implying idle', async () => {
     const { fetchImpl } = stubFetch([
-      { match: '/resources', data: { instanceId: 'i', status: 'RUNNING', allocated: {}, usage: { gpuPct: null, source: 'none' }, billing: {} } },
+      { match: '/resources', data: { instanceId: IID, status: 'RUNNING', allocated: {}, usage: { gpuPct: null, source: 'none' }, billing: {} } },
     ]);
     const { client } = await connect({ fetchImpl });
-    const text = textOf(await client.callTool({ name: 'get-instance-resources', arguments: { instanceId: 'i' } }));
+    const text = textOf(await client.callTool({ name: 'get-instance-resources', arguments: { instanceId: IID } }));
     expect(text).toContain('NOT the same as idle');
   });
 
   it('stays quiet about telemetry when the source is live', async () => {
     const { fetchImpl } = stubFetch([
-      { match: '/resources', data: { instanceId: 'i', usage: { gpuPct: 97, source: 'prometheus' } } },
+      { match: '/resources', data: { instanceId: IID, usage: { gpuPct: 97, source: 'prometheus' } } },
     ]);
     const { client } = await connect({ fetchImpl });
-    expect(textOf(await client.callTool({ name: 'get-instance-resources', arguments: { instanceId: 'i' } }))).not.toContain('NOT the same as idle');
+    expect(textOf(await client.callTool({ name: 'get-instance-resources', arguments: { instanceId: IID } }))).not.toContain('NOT the same as idle');
   });
 
   it('requests the previous container when asked', async () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/logs', data: { log: 'boom', podExists: true } }]);
     const { client } = await connect({ fetchImpl });
-    await client.callTool({ name: 'get-instance-logs', arguments: { instanceId: 'i', tail: 50, previous: true } });
+    await client.callTool({ name: 'get-instance-logs', arguments: { instanceId: IID, tail: 50, previous: true } });
     expect(calls[0]!.url).toContain('tail=50');
     expect(calls[0]!.url).toContain('previous=1');
   });
@@ -203,7 +206,7 @@ describe('instance tools', () => {
   it('requires a nodeId for an alternative restart', async () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/restart', data: {} }]);
     const { client } = await connect({ fetchImpl });
-    expect(textOf(await client.callTool({ name: 'restart-instance', arguments: { instanceId: 'i', mode: 'alternative' } }))).toContain('requires a nodeId');
+    expect(textOf(await client.callTool({ name: 'restart-instance', arguments: { instanceId: IID, mode: 'alternative' } }))).toContain('requires a nodeId');
     expect(calls).toHaveLength(0);
   });
 
@@ -212,7 +215,7 @@ describe('instance tools', () => {
       { match: '/exec', method: 'POST', data: { stdout: 'ok', stderr: '', exitCode: 0, truncated: false } },
     ]);
     const { client } = await connect({ fetchImpl, allowExec: true });
-    await client.callTool({ name: 'exec-in-instance', arguments: { instanceId: 'i', command: ['sh', '-c', 'ls | wc -l'] } });
+    await client.callTool({ name: 'exec-in-instance', arguments: { instanceId: IID, command: ['sh', '-c', 'ls | wc -l'] } });
     expect(JSON.parse(calls[0]!.body!)).toMatchObject({ command: ['sh', '-c', 'ls | wc -l'] });
   });
 
@@ -221,7 +224,7 @@ describe('instance tools', () => {
       { match: '/exec', method: 'POST', data: { stdout: 'x', stderr: '', exitCode: 0, truncated: true } },
     ]);
     const { client } = await connect({ fetchImpl, allowExec: true });
-    expect(textOf(await client.callTool({ name: 'exec-in-instance', arguments: { instanceId: 'i', command: ['ls'] } }))).toContain('truncated');
+    expect(textOf(await client.callTool({ name: 'exec-in-instance', arguments: { instanceId: IID, command: ['ls'] } }))).toContain('truncated');
   });
 });
 
@@ -254,30 +257,30 @@ describe('1.2 instance tools', () => {
   it('maps cancel / extend / set onto the auto-stop body', async () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/auto-stop', method: 'PATCH', data: { id: 'i1', autoStopAt: null } }]);
     const { client } = await connect({ fetchImpl });
-    expect(textOf(await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: 'i1', cancel: true } }))).toContain('cancelled');
-    await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: 'i1', extendHours: 2 } });
+    expect(textOf(await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: IID, cancel: true } }))).toContain('cancelled');
+    await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: IID, extendHours: 2 } });
     expect(calls.map((c) => JSON.parse(c.body!))).toEqual([{ autoStopAt: null }, { extendHours: 2 }]);
-    expect(textOf(await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: 'i1' } }))).toContain('exactly one');
+    expect(textOf(await client.callTool({ name: 'set-instance-auto-stop', arguments: { instanceId: IID } }))).toContain('exactly one');
     expect(calls).toHaveLength(2);
   });
 
   it('renames with PATCH /instances/{id}/name', async () => {
-    const { fetchImpl, calls } = stubFetch([{ match: '/instances/i1/name', method: 'PATCH', data: { id: 'i1', name: 'GPU 3' } }]);
+    const { fetchImpl, calls } = stubFetch([{ match: `/instances/${IID}/name`, method: 'PATCH', data: { id: 'i1', name: 'GPU 3' } }]);
     const { client } = await connect({ fetchImpl });
-    await client.callTool({ name: 'rename-instance', arguments: { instanceId: 'i1', name: '' } });
+    await client.callTool({ name: 'rename-instance', arguments: { instanceId: IID, name: '' } });
     expect(calls[0]).toMatchObject({ method: 'PATCH' });
     expect(JSON.parse(calls[0]!.body!)).toEqual({ name: '' });
   });
 
   it('summarises metrics and does not call an empty series idle', async () => {
-    const { fetchImpl, calls } = stubFetch([{ match: '/instances/i1/metrics', seq: [
+    const { fetchImpl, calls } = stubFetch([{ match: `/instances/${IID}/metrics`, seq: [
       [{ time: '10:00', gpu: 50 }, { time: '10:01', gpu: 100 }],
       [],
     ] }]);
     const { client } = await connect({ fetchImpl });
-    expect(textOf(await client.callTool({ name: 'get-instance-metrics', arguments: { instanceId: 'i1', range: '6h' } }))).toContain('GPU avg 75%');
+    expect(textOf(await client.callTool({ name: 'get-instance-metrics', arguments: { instanceId: IID, range: '6h' } }))).toContain('GPU avg 75%');
     expect(calls[0]!.url).toContain('range=6h');
-    expect(textOf(await client.callTool({ name: 'get-instance-metrics', arguments: { instanceId: 'i1' } }))).toContain('does not mean idle');
+    expect(textOf(await client.callTool({ name: 'get-instance-metrics', arguments: { instanceId: IID } }))).toContain('does not mean idle');
   });
 
   it('deletes stopped instances and reports what was skipped', async () => {

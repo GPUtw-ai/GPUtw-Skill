@@ -2,7 +2,7 @@
 
 # GPUtw API Integration Assistant
 
-> **V1.4.0** ｜ English reading copy of [`SKILL.md`](./SKILL.md). Skill loaders read `SKILL.md`; if the two ever differ, `SKILL.md` wins. The guides under `guides/` are written in Traditional Chinese.
+> **V1.4.1** ｜ English reading copy of [`SKILL.md`](./SKILL.md). Skill loaders read `SKILL.md`; if the two ever differ, `SKILL.md` wins. The guides under `guides/` are written in Traditional Chinese.
 
 > 📌 **OpenAI Codex CLI**: start from [`AGENTS.md`](./AGENTS.md). **Google Gemini CLI**: start from [`GEMINI.md`](./GEMINI.md). Installation: [`SETUP.en.md`](./SETUP.en.md).
 

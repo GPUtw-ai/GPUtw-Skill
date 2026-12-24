@@ -5,6 +5,7 @@
 import type { GputwClient } from '../client.js';
 import { GputwApiError } from '../errors.js';
 import { ModelApiError, type ModelClient } from '../modelClient.js';
+import { UnsafePathSegmentError } from '../paths.js';
 
 export interface ToolRuntime {
   client: GputwClient;
@@ -54,6 +55,7 @@ export async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> 
   } catch (err) {
     if (err instanceof GputwApiError) return fail(err.toAgentMessage());
     if (err instanceof ModelApiError) return fail(err.toAgentMessage());
+    if (err instanceof UnsafePathSegmentError) return fail(err.message);
     return fail(`Unexpected error: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

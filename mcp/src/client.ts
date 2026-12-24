@@ -6,6 +6,7 @@
  * API key is never logged or echoed back.
  */
 import { GputwApiError, redactKeys } from './errors.js';
+import { assertSafePath } from './paths.js';
 
 export const DEFAULT_API_BASE = 'https://api.gputw.ai/api';
 export const DEFAULT_TRANSFER_BASE = 'https://upload.gputw.ai';
@@ -93,6 +94,8 @@ export class GputwClient {
 
   async request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
     const { method = 'GET', body, raw, base, auth = true, timeoutMs = 60_000 } = opts;
+    // Never let a path walk out of the endpoint it was built for (see paths.ts).
+    assertSafePath(path);
     if (auth && !this.apiKey) {
       throw new GputwApiError(401, 'GPUTW_API_KEY is not set for this server', true);
     }

@@ -2,7 +2,7 @@
 
 # GPUtw Skill: rent GPUs in Taiwan from your AI coding agent
 
-> **V1.4.0** ｜ Official Agent Skill and MCP server for [GPUtw](https://gputw.ai/en?utm_source=github&utm_medium=readme&utm_campaign=launch) ｜ MIT licensed
+> **V1.4.1** ｜ Official Agent Skill and MCP server for [GPUtw](https://gputw.ai/en?utm_source=github&utm_medium=readme&utm_campaign=launch) ｜ MIT licensed
 
 Tell Claude Code, Codex CLI, Cursor, GitHub Copilot or Gemini CLI what you want in plain language, and it will open a GPU on GPUtw, wait until it is `RUNNING`, run your work, move models into persistent storage (`/vault`), and remember to shut it down. It can also call the GPUtw Sovereign Models API (chat, MiniMax H3 video, Taiwanese Mandarin speech) or rent GPUs in overseas data centers.
 
@@ -45,7 +45,7 @@ Codex CLI, Gemini CLI, Cursor, GitHub Copilot, Claude.ai upload: see [`SETUP.en.
 |---|---|
 | Claude Code plugin | `/plugin marketplace update gputw`, then `/plugin` → **Installed** → `gputw` → **Update now**, then `/reload-plugins` |
 | Manual clone | `git -C <folder> pull`, then start a new session |
-| npm (`npx … @latest`) | Restart the client; to pin a version use `@gputw/mcp-server@1.4.0` |
+| npm (`npx … @latest`) | Restart the client; to pin a version use `@gputw/mcp-server@1.4.1` |
 
 Plugins do not auto-update by default; turn it on under `/plugin` → **Marketplaces** → `gputw` → **Enable auto-update**. Release notes: [`CHANGELOG.md`](./CHANGELOG.md) (Traditional Chinese).
 
@@ -70,6 +70,7 @@ Ask the assistant: "What prefix does a GPUtw API key have?" The answer **`gputw_
 
 - This package contains only the public API contract and GPUtw's official documentation.
 - The assistant is told to read keys only from environment variables, send them only in the `Authorization` header, and never log them; `instances:exec` goes only to dedicated keys.
+- Since MCP server 1.4.1, every id argument is checked against a strict pattern (instance ids must be UUIDs) and every API path segment is percent-encoded, with `.` / `..` refused. Older versions could be steered to other API endpoints by a crafted id such as `../other-route?x=` (CWE-22); update to 1.4.1 or later.
 - Report problems in GitHub Issues, and **never paste an API key into an issue**.
 
 ## Docs

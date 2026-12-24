@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { projectVaultEntry } from '../project.js';
 import { READ_ONLY, WRITE, guard, ok, type ToolRuntime } from './runtime.js';
+import { apiPath, withQuery } from '../paths.js';
 
 const POLL_MS = 2000;
 
@@ -24,7 +25,7 @@ export function registerVaultTools(server: McpServer, rt: ToolRuntime): void {
     async ({ path }) =>
       guard(async () => {
         const d = await rt.client.request<Record<string, unknown>>(
-          `/vault/list?path=${encodeURIComponent(path ?? '')}`
+          withQuery('/vault/list', { path: path ?? '' })
         );
         const files = (d['files'] as unknown[] | undefined) ?? [];
         return ok(
@@ -84,7 +85,7 @@ export function registerVaultTools(server: McpServer, rt: ToolRuntime): void {
         const partCount = Number(session['partCount']);
 
         const existing = await rt.client.request<Record<string, unknown>>(
-          `/vault/uploads/${uploadId}`,
+          apiPath('vault', 'uploads', uploadId),
           { base }
         );
         const done = new Set<number>(((existing['receivedParts'] as number[]) ?? []).map(Number));
@@ -99,7 +100,7 @@ export function registerVaultTools(server: McpServer, rt: ToolRuntime): void {
                 const len = Math.min(chunkSize, info.size - n * chunkSize);
                 const buf = Buffer.alloc(len);
                 await fh.read(buf, 0, len, n * chunkSize);
-                await rt.client.request(`/vault/uploads/${uploadId}/parts/${n}`, {
+                await rt.client.request(apiPath('vault', 'uploads', uploadId, 'parts', n), {
                   method: 'PUT',
                   raw: buf,
                   base,
@@ -112,10 +113,10 @@ export function registerVaultTools(server: McpServer, rt: ToolRuntime): void {
           await fh.close();
         }
 
-        await rt.client.request(`/vault/uploads/${uploadId}/complete`, { method: 'POST', base });
+        await rt.client.request(apiPath('vault', 'uploads', uploadId, 'complete'), { method: 'POST', base });
         for (;;) {
           const st = await rt.client.request<Record<string, unknown>>(
-            `/vault/uploads/${uploadId}`,
+            apiPath('vault', 'uploads', uploadId),
             { base }
           );
           const status = String(st['status']);
@@ -169,7 +170,7 @@ export function registerVaultTools(server: McpServer, rt: ToolRuntime): void {
           return ok({ id, status: job['status'], targetPath }, `Started download ${id}.`);
         }
         for (;;) {
-          const d = await rt.client.request<Record<string, unknown>>(`/vault/downloads/${id}`);
+          const d = await rt.client.request<Record<string, unknown>>(apiPath('vault', 'downloads', id));
           const status = String(d['status']);
           if (status === 'completed') {
             return ok(

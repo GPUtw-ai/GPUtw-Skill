@@ -2,7 +2,7 @@
 
 # GPUtw Skill：在 AI 程式助理裡租用台灣 GPU
 
-> **V1.4.0** ｜ [GPUtw](https://gputw.ai/zh-TW?utm_source=github&utm_medium=readme&utm_campaign=launch) 官方 Agent Skill 與 MCP 伺服器 ｜ MIT 授權
+> **V1.4.1** ｜ [GPUtw](https://gputw.ai/zh-TW?utm_source=github&utm_medium=readme&utm_campaign=launch) 官方 Agent Skill 與 MCP 伺服器 ｜ MIT 授權
 
 用一般的話告訴 Claude Code、Codex CLI、Cursor、GitHub Copilot 或 Gemini CLI 你想做什麼，它就會幫你在 GPUtw 開一台 GPU、等到 `RUNNING`、執行你的工作、把模型搬進永久儲存空間 `/vault`，最後記得關機。也能呼叫 GPUtw 的主權模型 API（對話、MiniMax H3 影片、台灣華語語音），或租用海外機房的 GPU。
 
@@ -45,7 +45,7 @@ Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai 上傳：見 [`SETU
 |---|---|
 | Claude Code 外掛 | `/plugin marketplace update gputw`，再到 `/plugin` → **Installed** → `gputw` → **Update now**，然後 `/reload-plugins` |
 | 手動 clone | `git -C <資料夾> pull`，開新 session |
-| npm（`npx … @latest`） | 重啟客戶端；要固定版本就寫 `@gputw/mcp-server@1.4.0` |
+| npm（`npx … @latest`） | 重啟客戶端；要固定版本就寫 `@gputw/mcp-server@1.4.1` |
 
 外掛預設不會自動更新，可在 `/plugin` → **Marketplaces** → `gputw` → **Enable auto-update** 開啟。變更紀錄見 [`CHANGELOG.md`](./CHANGELOG.md)。
 
@@ -68,6 +68,7 @@ Codex CLI、Gemini CLI、Cursor、GitHub Copilot、Claude.ai 上傳：見 [`SETU
 
 - 本套件只包含公開 API 契約與 GPUtw 官方文件的內容。
 - 助理被要求只從環境變數讀金鑰、只放在 `Authorization` header、不記錄；`instances:exec` 只給專用金鑰。
+- MCP 伺服器 1.4.1 起，工具參數中的 id 一律先比對格式（執行個體 id 必須是 UUID），組成 API 路徑時每段都經過編碼，並拒絕 `.` / `..`；舊版可被惡意 id（例如 `../other-route?x=`）導向其他 API 端點（CWE-22），請更新到 1.4.1 以上。
 - 回報問題請用 GitHub Issues，**不要在 issue 中貼上 API 金鑰**。
 
 ## 文件

@@ -1,6 +1,6 @@
 {
   "name": "gputw",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "GPUtw（gputw.ai）GPU 雲端的官方 Skill 與 MCP 伺服器。",
   "contextFileName": "GEMINI.md",
   "mcpServers": {

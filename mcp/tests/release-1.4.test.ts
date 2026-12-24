@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { connect, isError, stubFetch, textOf } from './helpers.js';
 
+/** A well-formed instance id: tools refuse anything that is not a UUID. */
+const IID = '3f2b8c1e-9d4a-4e6b-8a7c-1b2d3e4f5a6b';
+
 describe('vault sync gate (428 VAULT_SYNC_PENDING)', () => {
   it('turns the documented code into a wait-or-acknowledge hint', async () => {
     const { fetchImpl } = stubFetch([
@@ -76,23 +79,23 @@ describe('restart-container', () => {
   it('keeps /workspace unless told otherwise', async () => {
     const { fetchImpl, calls } = stubFetch([{ match: '/pod/restart', data: { ok: true } }]);
     const { client } = await connect({ fetchImpl });
-    const r = await client.callTool({ name: 'restart-container', arguments: { instanceId: 'i1' } });
+    const r = await client.callTool({ name: 'restart-container', arguments: { instanceId: IID } });
     expect(JSON.parse(calls[0]!.body!)).toEqual({});
     expect(textOf(r)).toContain('kept');
-    await client.callTool({ name: 'restart-container', arguments: { instanceId: 'i1', keepWorkspace: false } });
+    await client.callTool({ name: 'restart-container', arguments: { instanceId: IID, keepWorkspace: false } });
     expect(JSON.parse(calls[1]!.body!)).toEqual({ keepWorkspace: false });
   });
 });
 
 describe('switch-instance-image', () => {
   it('needs exactly one image source and uses PUT', async () => {
-    const { fetchImpl, calls } = stubFetch([{ match: '/instances/i1', method: 'PUT', data: { id: 'i1', status: 'DEPLOYING' } }]);
+    const { fetchImpl, calls } = stubFetch([{ match: `/instances/${IID}`, method: 'PUT', data: { id: 'i1', status: 'DEPLOYING' } }]);
     const { client } = await connect({ fetchImpl });
-    const bad = await client.callTool({ name: 'switch-instance-image', arguments: { instanceId: 'i1' } });
+    const bad = await client.callTool({ name: 'switch-instance-image', arguments: { instanceId: IID } });
     expect(textOf(bad)).toContain('Nothing was changed');
     await client.callTool({
       name: 'switch-instance-image',
-      arguments: { instanceId: 'i1', customImage: { dockerImage: 'ghcr.io/acme/app:1.0', sshEnabled: true } },
+      arguments: { instanceId: IID, customImage: { dockerImage: 'ghcr.io/acme/app:1.0', sshEnabled: true } },
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.method).toBe('PUT');

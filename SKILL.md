@@ -9,7 +9,7 @@ description: >
   使用時機：使用者提到 GPUtw、gputw.ai、在台灣租 GPU（rent a GPU in Taiwan）、/vault、gputw_live_ 或 gtv_live_ 金鑰、主權模型 API。
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
   homepage: https://github.com/GPUtw-ai/GPUtw-Skill
   platforms: [claude-code, codex-cli, cursor, github-copilot, gemini-cli]
 ---
