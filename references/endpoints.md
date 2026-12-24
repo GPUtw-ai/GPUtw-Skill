@@ -51,7 +51,7 @@
 | POST | `/instances/validate-image` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 部署前檢查自訂映像可否拉取（`dockerImage`, 選填 `registryAuth`） | docs (scope 說明) |
 | POST | `/instances/stop` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | `{ "instanceId": "<uuid>" }`；停止即停止計費，保留紀錄可重啟；**`/workspace` 刪除**，只有 `/vault` 留下 | site, docs |
 | POST | `/instances/delete` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | `{ "instanceId": "<uuid>" }`；終止並移除執行個體 | docs |
-| POST | `/instances/delete-stopped` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | 批次刪除 `STOPPED` / `FAILED`：body `{}`（全部，一次最多 100 台）或 `{ "instanceIds": ["…"] }` → `{ deleted[], skipped[{ id, reason }] }` | live |
+| POST | `/instances/delete-stopped` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | 批次刪除 `STOPPED` / `FAILED`：body `{ "all": true }`（全部，一次最多 100 台，由舊到新）或 `{ "instanceIds": ["…"] }`（1–100 個 UUID）；兩者擇一，`{}` → `400` → `{ deleted[], skipped[{ id, reason }] }` | live |
 | PATCH | `/instances/{id}/name` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | 改名 `{ "name": "llama-finetune" }`（≤ 40 字）；`{ "name": "" }` 重設為下一個空的 `GPU N`；每個執行個體物件都有 `name` | site |
 | PATCH | `/instances/{id}/auto-stop` | `instances:manage` | [03](../guides/03-instances-lifecycle.md) | 自動停止計時器：`{ "autoStopAt": "<ISO>" }` 設定、`{ "extendHours": 1 }` 延長、`{ "autoStopAt": null }` 取消；須 `RUNNING` / `DEPLOYING`；時間在 10 分鐘後到 30 天內 → 回傳執行個體 | site |
 | POST | `/instances/linked` | `instances:create` | [03](../guides/03-instances-lifecycle.md) | 連結式 DGX 群組整組租用：`{ groupId, size?, templateId｜template｜customImage, bandwidthMbps?, … }` → `201 { rentalId, groupId, instances[] }`；全有或全無 | live |

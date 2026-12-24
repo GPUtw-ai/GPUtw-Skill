@@ -1,6 +1,6 @@
 {
   "name": "@gputw/mcp-server",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "GPUtw 官方 MCP 伺服器：從任何 MCP 客戶端管理 gputw.ai 的 GPU 執行個體、Vault 儲存空間與主權模型 API",
   "license": "MIT",
   "author": {

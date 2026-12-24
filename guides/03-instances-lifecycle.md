@@ -224,12 +224,14 @@ curl -X PUT "$API/instances/<id>" -A my-automation/1.0 \
 清掉佔著執行個體數上限的 `STOPPED` / `FAILED` 紀錄。
 
 ```bash
-# 全部（一次最多 100 台，由舊到新）
+# 全部（一次最多 100 台，由舊到新）——必須明確寫 "all": true
 curl -X POST "$API/instances/delete-stopped" -A my-automation/1.0 \
-  -H "Authorization: Bearer $GPUTW_API_KEY" -H "Content-Type: application/json" -d '{}'
-# 指定幾台
+  -H "Authorization: Bearer $GPUTW_API_KEY" -H "Content-Type: application/json" -d '{"all":true}'
+# 指定幾台（1–100 個 UUID）
   -d '{"instanceIds":["<id-1>","<id-2>"]}'
 ```
+
+body 必須是非空的 `instanceIds`（UUID，最多 100 個）**或** `{ "all": true }` 其中之一；空的 `{}`、空陣列、兩者同時給都會回 `400`，什麼都不刪。MCP 工具 `delete-stopped-instances` 同樣要給 `instanceIds` 或 `all: true`，兩者都沒給時直接回錯、不送出請求。
 
 回傳 `{ "deleted": [...], "skipped": [{ "id", "reason" }] }`；`reason` 為 `NOT_STOPPED` 表示那台不是 `STOPPED` / `FAILED`（或不屬於你），**不會**被刪。`RUNNING` 的機器永遠不會被這個端點刪除。
 

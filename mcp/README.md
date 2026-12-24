@@ -4,7 +4,7 @@
 
 **GPUtw** GPU 雲（[gputw.ai](https://gputw.ai)）的官方 [MCP](https://modelcontextprotocol.io) 伺服器。從任何 MCP 客戶端部署與管理 GPU 執行個體、讀取即時用量與日誌、把模型搬進 `/vault`、租用海外機房，並（選用）呼叫主權模型 API 生成影片與語音。
 
-> **穩定版 `1.4.1`**。隨 [GPUtw Skill](https://github.com/GPUtw-ai/GPUtw-Skill) 一起發佈；工具背後的整合指南都在 Skill 裡。
+> **穩定版 `1.4.2`**。隨 [GPUtw Skill](https://github.com/GPUtw-ai/GPUtw-Skill) 一起發佈；工具背後的整合指南都在 Skill 裡。
 
 ## 安裝
 
@@ -45,7 +45,7 @@ claude mcp add gputw -s user -e GPUTW_API_KEY=gputw_live_xxx -- npx -y @gputw/mc
 
 - **Claude Code 外掛**：`/plugin marketplace update gputw`，再到 `/plugin` → **Installed** → `gputw` → **Update now**（或在 shell 執行 `claude plugin update gputw@gputw`），然後 `/reload-plugins` 或開新 session。GitHub 來源的外掛預設不會自動更新，可在 `/plugin` → **Marketplaces** → `gputw` → **Enable auto-update** 開啟。
 - **clone 安裝**：`git -C ~/.gputw-skill pull`，然後重啟客戶端（Claude Code 在 `/mcp` 重新連線）。
-- **npm（`npx -y @gputw/mcp-server@latest`）**：重啟客戶端即可。若一直跑到舊版，改成明確版本（例如 `@gputw/mcp-server@1.4.1`），更新時再改版號。
+- **npm（`npx -y @gputw/mcp-server@latest`）**：重啟客戶端即可。若一直跑到舊版，改成明確版本（例如 `@gputw/mcp-server@1.4.2`），更新時再改版號。
 - **確認版本**：initialize 握手回應的 `serverInfo.version`。變更紀錄見 [GitHub Releases](https://github.com/GPUtw-ai/GPUtw-Skill/releases)。
 
 ## 環境變數
