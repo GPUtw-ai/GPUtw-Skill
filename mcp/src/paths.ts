@@ -17,7 +17,7 @@
  */
 import { z } from 'zod';
 
-/** GPUtw instance ids are UUIDs (Prisma `@default(uuid())`; the REST docs write `<uuid>`). */
+/** GPUtw instance ids are UUIDs (the REST docs write `<uuid>` for every instance id). */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Model API video job ids: `vid_` followed by an opaque token (today 24 hex characters). */
